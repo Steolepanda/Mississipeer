@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Build and release artifacts (regenerate with Scripts/, never commit)
+.build/
+DerivedData/
+*.xcarchive
+*.app/
+Mississipeer-ThreeMac-Test.zip
+Mississipeer-ThreeMac-Test.zip.sha256
+
+# Personal media used for manual sync testing (never commit)
+/test folder/
+
+# Bootstrap cache for the pinned Syncthing download
+.cache/
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+
+# Secrets and machine-local sync state
+local-test-identity.json
+*.p12
+*.mobileprovision

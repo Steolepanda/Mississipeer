@@ -1,0 +1,30 @@
+{
+  "comment": "Historical project fixtures whose bytes are part of a compatibility contract. scripts/verify-docs recomputes each hash. Changing a fixture requires a decision record because old on-disk data may depend on its shape.",
+  "fixtures": [
+    {
+      "path": "Mississipeer/Tests/Fixtures/configuration-v1.json",
+      "sha256": "36ab8da9ee835279ea2fd9acde00cdcdcc9b1cf40a1f60ac48a2ba7193e5cfa9",
+      "purpose": "Version-1 sync configuration used to prove migration and backup recovery (SyncConfigurationMigration)."
+    },
+    {
+      "path": "Mississipeer/Tests/Fixtures/Media/h264-aac.mkv",
+      "sha256": "976a9a1c9820f20552e209841a79ac6666eb5cc2c91c212ff6e37116b23985a0",
+      "purpose": "2 s H.264 (B-frames) + AAC in Matroska; FFmpeg repackaging must produce a playable MP4 (DEC-0036, MediaFormatRegistryTests)."
+    },
+    {
+      "path": "Mississipeer/Tests/Fixtures/Media/hevc-ac3.mkv",
+      "sha256": "aa97bb2c67bbbb9503dd156902b1de88334335cf2da263a7269446c6407ffa5e",
+      "purpose": "2 s HEVC + AC-3 in Matroska; repackaged as hvc1 (DEC-0036, MediaFormatRegistryTests)."
+    },
+    {
+      "path": "Mississipeer/Tests/Fixtures/Media/vp9-opus.webm",
+      "sha256": "ddadcb1b9f476115383fd7bfce44a1488aef475a98405dee47fb407df25baefb",
+      "purpose": "1 s VP9 + Opus in WebM; must be refused, not dropped to audio (DEC-0036, MediaFormatRegistryTests)."
+    },
+    {
+      "path": "Mississipeer/Tests/Fixtures/Media/flac-audio.mka",
+      "sha256": "55b6272dbe724ee26ada3c826b25a18ebc3074c8c0900ab673b9d85fad00c730",
+      "purpose": "2 s FLAC in Matroska audio with title/artist tags (DEC-0036, MediaFormatRegistryTests)."
+    }
+  ]
+}

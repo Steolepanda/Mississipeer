@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""verify-docs - structural checks for the Mississipeer documentation set.
+
+This is the automated half of the documentation-first handoff. It proves that
+the documentation is *internally consistent* (links resolve, anchors exist,
+decision records are registry-backed, recorded fixture hashes match). It does
+NOT prove that a system page or manual page still matches runtime behaviour;
+that still needs source review, tests, and honest evidence in the closeout.
+
+Checks
+------
+1. Local Markdown links. Every inline, image, and reference-style link whose
+   target is a repository path must resolve. External schemes are ignored.
+2. Anchors. A link fragment such as ``page.md#some-heading`` or ``#local``
+   must match a GitHub-style heading slug in the target document (or an
+   explicit ``{#id}`` / ``<a id="...">`` anchor).
+3. Decision records. Decision IDs are unique, every registry row points at an
+   existing record whose declared ID matches, and every record is registered.
+4. Fixture checksums. Every fixture in docs/verification/fixtures.json exists
+   and matches its recorded SHA-256, and every tracked test fixture is
+   registered.
+
+Usage
+-----
+    scripts/verify-docs [--repo-root DIR] [--strict] [--json] [--quiet]
+
+Exit status is 0 when there are no errors, 1 when there are errors (or any
+warning under --strict), 2 for an internal failure. Requires only Python 3.8+
+standard library; no project build or third-party packages.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import urllib.parse
+
+EXCLUDED_DIRS = {
+    ".git",
+    ".build",
+    ".cache",
+    "DerivedData",
+    "node_modules",
+    "Vendor",
+    ".swiftpm",
+}
+
+DECISIONS_DIR = os.path.join("wiki", "decisions")
+FIXTURES_REGISTRY = os.path.join("docs", "verification", "fixtures.json")
+FIXTURE_DIRS = (os.path.join("Mississipeer", "Tests", "Fixtures"),)
+
+DECISION_ID_RE = re.compile(r"^DEC-\d{4}$")
+ANY_DECISION_ID_RE = re.compile(r"\bDEC-\d{4}\b")
+# Status values a decision record may declare.
+ALLOWED_DECISION_STATUS = {"proposed", "accepted", "superseded", "rejected", "deprecated"}
+
+FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+CUSTOM_ANCHOR_RE = re.compile(r"\{#([^}]+)\}\s*$")
+HTML_ANCHOR_RE = re.compile(r"<a\s+(?:id|name)=[\"']([^\"']+)[\"']")
+INLINE_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(\s*([^)]*?)\s*\)")
+REF_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\[([^\]]*)\]")
+REF_DEF_RE = re.compile(r"^\s{0,3}\[([^\]]+)\]:\s*(\S+)(?:\s+[\"'(].*)?$")
+SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:")
+
+
+class Finding:
+    def __init__(self, level, path, line, message):
+        self.level = level
+        self.path = path
+        self.line = line
+        self.message = message
+
+    def format(self, root):
+        rel = os.path.relpath(self.path, root) if self.path else "<repo>"
+        loc = "{}:{}".format(rel, self.line) if self.line else rel
+        return "{}: {}: {}".format(loc, self.level.upper(), self.message)
+
+
+def iter_markdown(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in EXCLUDED_DIRS)
+        for name in sorted(filenames):
+            if name.lower().endswith(".md"):
+                yield os.path.join(dirpath, name)
+
+
+def mask_fences(text):
+    """Blank fenced code blocks, preserving line count."""
+    out = []
+    in_fence = False
+    for line in text.split("\n"):
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            out.append("")
+        elif in_fence:
+            out.append("")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def mask_code(text):
+    """Blank fenced blocks and inline code spans, preserving line count."""
+    out = []
+    in_fence = False
+    for line in mask_fences(text).split("\n"):
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            out.append("")
+            continue
+        if in_fence:
+            out.append("")
+        else:
+            out.append(re.sub(r"`+[^`]*`+", lambda m: " " * len(m.group(0)), line))
+    return "\n".join(out)
+
+
+def slugify(title):
+    """Approximate GitHub's heading anchor slugger."""
+    text = title.strip().lower()
+    # Drop inline markdown emphasis/links but keep their text.
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"[`*_~]", "", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    # Keep word characters, spaces, and hyphens; drop other punctuation.
+    text = re.sub(r"[^\w\s\-]", "", text, flags=re.UNICODE)
+    text = text.strip().replace(" ", "-")
+    return text
+
+
+def heading_slugs(text):
+    slugs = set()
+    counts = {}
+    for line in mask_fences(text).split("\n"):
+        match = HEADING_RE.match(line)
+        if not match:
+            continue
+        title = match.group(2)
+        custom = CUSTOM_ANCHOR_RE.search(title)
+        if custom:
+            slugs.add(custom.group(1).strip().lower())
+            title = CUSTOM_ANCHOR_RE.sub("", title)
+        slug = slugify(title)
+        if not slug:
+            continue
+        seen = counts.get(slug, 0)
+        counts[slug] = seen + 1
+        slugs.add(slug if seen == 0 else "{}-{}".format(slug, seen))
+    for match in HTML_ANCHOR_RE.finditer(text):
+        slugs.add(match.group(1).strip().lower())
+    return slugs
+
+
+def split_target(raw):
+    """Return (path_part, fragment) from a link target."""
+    target = raw.strip()
+    if target.startswith("<") and target.endswith(">"):
+        target = target[1:-1].strip()
+    # Strip an optional title: [x](path "title")
+    if len(target) > 1 and target[0] in "\"'" and target[-1] == target[0]:
+        return "", ""
+    for quote in ('"', "'"):
+        if quote in target:
+            target = target.split(quote, 1)[0].strip()
+    if "#" in target:
+        path_part, fragment = target.split("#", 1)
+        return path_part, fragment
+    return target, ""
+
+
+def is_external(target):
+    if not target:
+        return False
+    if target.startswith("//"):
+        return True
+    return bool(SCHEME_RE.match(target))
+
+
+def find_links(path, text, findings, root):
+    masked = mask_code(text)
+    lines = masked.split("\n")
+    headings_cache = {}
+
+    def resolve(target, line_no):
+        raw_path, fragment = split_target(target)
+        if is_external(raw_path) or is_external(target):
+            return
+        if not raw_path and not fragment:
+            return
+        decoded = urllib.parse.unquote(raw_path)
+        if decoded.startswith("/"):
+            candidate = os.path.join(root, decoded.lstrip("/"))
+        elif decoded:
+            candidate = os.path.normpath(os.path.join(os.path.dirname(path), decoded))
+        else:
+            candidate = path
+        if decoded and not os.path.exists(candidate):
+            findings.append(
+                Finding("error", path, line_no,
+                        "broken link target '{}' (resolved to {})".format(
+                            raw_path, os.path.relpath(candidate, root)))
+            )
+            return
+        if fragment and candidate.lower().endswith(".md") and os.path.isfile(candidate):
+            if candidate not in headings_cache:
+                try:
+                    with open(candidate, encoding="utf-8") as handle:
+                        headings_cache[candidate] = heading_slugs(handle.read())
+                except OSError as error:
+                    findings.append(Finding("error", path, line_no,
+                                            "cannot read anchor target: {}".format(error)))
+                    headings_cache[candidate] = set()
+            anchor = fragment.strip().lower()
+            if anchor and anchor not in headings_cache[candidate]:
+                findings.append(
+                    Finding("error", path, line_no,
+                            "missing anchor '#{}' in {}".format(
+                                fragment, os.path.relpath(candidate, root)))
+                )
+
+    for index, line in enumerate(lines, start=1):
+        for match in INLINE_LINK_RE.finditer(line):
+            resolve(match.group(3), index)
+        for match in REF_LINK_RE.finditer(line):
+            # Reference usages are validated through their definitions.
+            if not match.group(3):
+                continue
+
+    # Reference definitions.
+    for index, line in enumerate(lines, start=1):
+        match = REF_DEF_RE.match(line)
+        if match:
+            resolve(match.group(2), index)
+
+
+def declared_decision_id(path, text, root):
+    """Read a record's ID from front matter or its first heading."""
+    lines = text.split("\n")
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            field = re.match(r"^\s*id\s*:\s*[\"']?([^\"'\s]+)", line)
+            if field:
+                return field.group(1)
+    for line in lines[:40]:
+        match = HEADING_RE.match(line)
+        if match:
+            found = ANY_DECISION_ID_RE.search(match.group(2))
+            if found:
+                return found.group(0)
+    return None
+
+
+def check_decisions(root, findings):
+    registry = os.path.join(root, DECISIONS_DIR, "README.md")
+    directory = os.path.join(root, DECISIONS_DIR)
+    records = {}
+    if os.path.isdir(directory):
+        for name in sorted(os.listdir(directory)):
+            if name.startswith("DEC-") and name.endswith(".md"):
+                path = os.path.join(directory, name)
+                with open(path, encoding="utf-8") as handle:
+                    text = handle.read()
+                found = declared_decision_id(path, text, root)
+                if not found:
+                    findings.append(Finding("error", path, 1,
+                                            "decision record declares no DEC-NNNN id"))
+                    continue
+                records.setdefault(found, []).append(path)
+
+    registry_ids = []
+    if os.path.isfile(registry):
+        with open(registry, encoding="utf-8") as handle:
+            text = handle.read()
+        for index, line in enumerate(mask_code(text).split("\n"), start=1):
+            if not line.strip().startswith("|"):
+                continue
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if not cells:
+                continue
+            id_match = DECISION_ID_RE.match(cells[0])
+            if id_match:
+                registry_ids.append((cells[0], index, line))
+    else:
+        findings.append(Finding("error", registry, 0, "decision registry is missing"))
+
+    seen = {}
+    for decision_id, line_no, _ in registry_ids:
+        if decision_id in seen:
+            findings.append(Finding("error", registry, line_no,
+                                    "duplicate decision id {} (first at line {})".format(
+                                        decision_id, seen[decision_id])))
+        else:
+            seen[decision_id] = line_no
+
+    for decision_id, paths in sorted(records.items()):
+        if len(paths) > 1:
+            findings.append(Finding("error", paths[0], 1,
+                                    "duplicate decision id {} across {}".format(
+                                        decision_id,
+                                        ", ".join(os.path.relpath(p, root) for p in paths))))
+        if decision_id not in seen:
+            findings.append(Finding("error", paths[0], 1,
+                                    "decision {} is not registered in {}".format(
+                                        decision_id, os.path.relpath(registry, root))))
+
+    for decision_id, line_no, _ in registry_ids:
+        if decision_id not in records:
+            findings.append(Finding("error", registry, line_no,
+                                    "registry entry {} has no matching record file".format(
+                                        decision_id)))
+
+
+def check_fixture_registry(root, findings):
+    registry = os.path.join(root, FIXTURES_REGISTRY)
+    registered = set()
+    if not os.path.isfile(registry):
+        findings.append(Finding("error", registry, 0, "fixture registry is missing"))
+        return
+    try:
+        with open(registry, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        findings.append(Finding("error", registry, 0,
+                                "cannot parse fixture registry: {}".format(error)))
+        return
+
+    entries = data.get("fixtures", []) if isinstance(data, dict) else data
+    for entry in entries:
+        path_value = entry.get("path")
+        expected = entry.get("sha256", "").lower()
+        if not path_value:
+            findings.append(Finding("error", registry, 0, "fixture entry has no path"))
+            continue
+        registered.add(path_value)
+        absolute = os.path.join(root, path_value)
+        if not os.path.isfile(absolute):
+            findings.append(Finding("error", registry, 0,
+                                    "registered fixture is missing: {}".format(path_value)))
+            continue
+        digest = hashlib.sha256(open(absolute, "rb").read()).hexdigest()
+        if digest != expected:
+            findings.append(Finding("error", registry, 0,
+                                    "fixture hash mismatch for {}: recorded {}, actual {}".format(
+                                        path_value, expected or "<empty>", digest)))
+
+    for relative_dir in FIXTURE_DIRS:
+        directory = os.path.join(root, relative_dir)
+        if not os.path.isdir(directory):
+            continue
+        for dirpath, _dirnames, filenames in os.walk(directory):
+            for name in filenames:
+                absolute = os.path.join(dirpath, name)
+                relative = os.path.relpath(absolute, root)
+                if relative not in registered:
+                    findings.append(Finding("warning", absolute, 0,
+                                            "test fixture is not registered in {}".format(
+                                                os.path.relpath(registry, root))))
+
+
+def check_decisions_status(root, findings):
+    directory = os.path.join(root, DECISIONS_DIR)
+    if not os.path.isdir(directory):
+        return
+    for name in sorted(os.listdir(directory)):
+        if not (name.startswith("DEC-") and name.endswith(".md")):
+            continue
+        path = os.path.join(directory, name)
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        match = re.search(r"^\s*status\s*:\s*[\"']?([A-Za-z]+)", text, re.MULTILINE)
+        if match and match.group(1).lower() not in ALLOWED_DECISION_STATUS:
+            findings.append(Finding("warning", path, 1,
+                                    "unrecognised decision status '{}'".format(match.group(1))))
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        prog="verify-docs",
+        description="Check Markdown links, anchors, decision records, and fixture hashes.")
+    parser.add_argument("--repo-root", default=None,
+                        help="repository root (defaults to the parent of this script)")
+    parser.add_argument("--strict", action="store_true",
+                        help="treat warnings as failures")
+    parser.add_argument("--json", action="store_true", help="emit JSON")
+    parser.add_argument("--quiet", action="store_true", help="only print failures")
+    args = parser.parse_args(argv)
+
+    if args.repo_root:
+        root = os.path.abspath(args.repo_root)
+    else:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not os.path.isdir(os.path.join(root, "wiki")):
+        print("verify-docs: no wiki/ directory under {}".format(root), file=sys.stderr)
+        return 2
+
+    findings = []
+    documents = list(iter_markdown(root))
+    for path in documents:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+        except (OSError, UnicodeDecodeError) as error:
+            findings.append(Finding("error", path, 0, "cannot read: {}".format(error)))
+            continue
+        find_links(path, text, findings, root)
+
+    check_decisions(root, findings)
+    check_decisions_status(root, findings)
+    check_fixture_registry(root, findings)
+
+    errors = [f for f in findings if f.level == "error"]
+    warnings = [f for f in findings if f.level == "warning"]
+
+    if args.json:
+        print(json.dumps({
+            "root": root,
+            "documents": len(documents),
+            "errors": len(errors),
+            "warnings": len(warnings),
+            "findings": [
+                {"level": f.level,
+                 "path": os.path.relpath(f.path, root) if f.path else None,
+                 "line": f.line, "message": f.message}
+                for f in findings
+            ],
+        }, indent=2))
+    else:
+        for finding in findings:
+            if args.quiet and finding.level != "error":
+                continue
+            print(finding.format(root))
+        print("verify-docs: {} markdown file(s), {} error(s), {} warning(s)".format(
+            len(documents), len(errors), len(warnings)))
+
+    if errors or (args.strict and warnings):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:  # pragma: no cover
+        sys.exit(130)

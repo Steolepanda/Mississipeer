@@ -1,0 +1,41 @@
+MISSISSIPEER THIRD-PARTY NOTICES
+
+Syncthing v2.1.2
+Copyright the Syncthing authors and contributors.
+License: Mozilla Public License Version 2.0 (MPL-2.0)
+Project: https://syncthing.net/
+Corresponding source: https://github.com/syncthing/syncthing/tree/v2.1.2
+Authenticated release source:
+https://github.com/syncthing/syncthing/releases/download/v2.1.2/syncthing-source-v2.1.2.tar.gz
+
+Mississipeer redistributes the official, unmodified macOS Syncthing executable
+inside its macOS-only login-item helper. Its iOS/iPadOS development target
+statically links Syncthing built from the signature-verified official source
+archive, with an MPL-2.0 Go adapter. The adapter and pinned build recipes are
+maintained in the EmbeddedSyncthingHarness directory of PeerSyncKit, the sync
+package Mississipeer pins by exact revision.
+The complete upstream MPL-2.0 text is bundled as MPL-2.0.txt in the app and,
+for the macOS daemon, next to the executable at Resources/Syncthing/MPL-2.0.txt.
+
+Release preparation must supply the corresponding modified source and complete
+notices for the linked dependencies and embedded assets. That distribution
+audit and source-bundle packaging remain pending in this development tree.
+
+No Syncthing trademark rights are granted by this notice. Mississipeer is an
+independent application and is not endorsed by the Syncthing project.
+
+FFmpeg 9.1 (minimal LGPL build)
+Copyright the FFmpeg developers.
+License: GNU Lesser General Public License version 2.1 or later (LGPL-2.1+)
+Project: https://ffmpeg.org/
+Corresponding source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+(SHA-256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433,
+signed by the FFmpeg release key FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8)
+
+Mississipeer uses unmodified FFmpeg libavformat, libavcodec and libavutil to
+copy audio and video streams between containers. They are built LGPL-only (no
+GPL or non-free components) by Scripts/build-ffmpeg.sh, whose configure options
+are part of this project, and linked with Mississipeer's own C shim
+(Vendor/FFmpeg/shim) into the separate dynamic library
+MississipeerFFmpeg.framework, which can be replaced with a rebuilt one. The
+complete LGPL-2.1 text is bundled as LGPL-2.1.txt.

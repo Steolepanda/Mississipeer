@@ -1,0 +1,95 @@
+# Settings and Diagnostics
+
+Settings (formerly Preferences) includes **Add a Folder** and **Run Library Setup Again**, even after
+first-launch setup was skipped. Appearance can follow System or use Light/Dark.
+The Services section reports the actual indexed-file/scan state; the former
+mock “Gateway ready” readout is gone. iOS identifies its missing embedded sync
+engine explicitly.
+
+## Settings sections
+
+| Section | What it shows |
+| --- | --- |
+| Libraries | Indexed folders and their scan state |
+| Trusted Devices | Paired Macs, trust state, pause/forget, and **Pair a Trusted Device**. The sidebar **+ → Pair a Device** opens the same pairing sheet. |
+| Sync (macOS) | Sync engine state, **Keep syncing after Mississipeer quits**, Home Hub toggle, and, only when macOS is waiting for login-item approval, **Open Login Items Settings** |
+| Services | Published Syncthing version and service state |
+| Developer Diagnostics | Build channel, device identity state, peer transports, folder completion, conflicts, and **Copy Redacted Diagnostics** |
+
+Sync always runs while Mississipeer is open
+([DEC-0023](../decisions/DEC-0023-mac-sync-runs-while-app-is-open.md)). The
+toggle only controls whether it keeps running after you quit and after you log
+in. Toggling Home Hub on also turns that on; turning it off also clears Home
+Hub. If the login item needs approval, use **Open Login Items Settings**.
+
+Turning **Keep syncing after Mississipeer quits** off updates configuration and
+unregisters the login item. Sync continues while the app is open: the app's own
+helper takes over within a few seconds. All synchronized files stay intact.
+
+## Runtime files
+
+Managed state lives under:
+
+```text
+~/Library/Application Support/Mississipeer/
+  Mississipeer.sqlite
+  Sync/
+    configuration.json
+    configuration.json.backup
+    configuration.json.lock
+    runtime.json
+    heartbeat.json
+    daemon-settings.json
+    agent-error.log
+    syncthing.log
+    Syncthing/
+    Control/manifests/
+```
+
+Useful checks:
+
+```sh
+tail -n 200 "$HOME/Library/Application Support/Mississipeer/Sync/agent-error.log"
+tail -n 200 "$HOME/Library/Application Support/Mississipeer/Sync/syncthing.log"
+```
+
+Do **not** attach `runtime.json` (contains the local API key),
+`configuration.json` (contains local folder paths and share capabilities), the
+Syncthing home (contains the private Syncthing identity), or any Keychain export
+to a bug report.
+
+## Copy Redacted Diagnostics
+
+**Copy Redacted Diagnostics** produces a timestamped report with OS/app
+versions, build channel, service state, peer transports, folder completion,
+conflict counts, and pending counts. It deliberately omits raw errors, peer
+addresses, API credentials, filesystem paths, public keys, and full device
+identifiers. Free-text values are single-lined and truncated.
+
+Two related strings are easy to confuse:
+
+- The Settings runtime details show
+  `Build channel   Local Test · not for release` on a Local Test build.
+- The **copied report** emits `Build channel: Local Test (not for release)`.
+
+**Copy Redacted Diagnostics** is available on iPhone and iPad as well as Mac.
+On iPhone and iPad, library locations in Settings read "On this device ›
+Documents/…" or show only the folder name; the app's internal container path is
+never shown.
+
+Use the copied report, not screenshots of Settings, as evidence.
+
+A report still contains a folder's own display name and the last path component
+of a pending share destination. Review before sharing.
+
+## Peer transport labels
+
+Developer Diagnostics reports the sanitized transport for each peer as
+**Local network** (optionally with the protocol), **Direct remote**, or
+**Relay**. Raw addresses are not shown.
+
+## Related
+
+- Helper and login item: [`../systems/helper-daemon.md`](../systems/helper-daemon.md)
+- Redaction rules: [`../systems/trust-and-manifests.md`](../systems/trust-and-manifests.md)
+- Verification workflow: [`../../docs/verification/README.md`](../../docs/verification/README.md)

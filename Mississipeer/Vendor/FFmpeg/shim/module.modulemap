@@ -1,0 +1,4 @@
+framework module MississipeerFFmpeg {
+    umbrella header "MississipeerFFmpeg.h"
+    export *
+}
