@@ -575,7 +575,7 @@ private enum ApplicationContainerPathTestSupport {
 
 // MARK: - Fakes
 
-private struct FakeDocument: ShareEnrollmentDocument {
+struct FakeDocument: ShareEnrollmentDocument {
     var shares: [ManagedShareRecord]
     var provisionalShareDevices: [ShareProvisionalDevice] = []
     var pairedSyncthingDeviceIDs: Set<String> = []
@@ -586,10 +586,17 @@ private struct FakeDocument: ShareEnrollmentDocument {
 
     mutating func addShareMember(_ deviceID: String, toFolderRecordID recordID: UUID) {
         members[recordID, default: []].append(deviceID)
+        guard folders[recordID]?.sharedWithSyncthingDeviceIDs.contains(deviceID) == false else { return }
+        folders[recordID]?.sharedWithSyncthingDeviceIDs.append(deviceID)
+    }
+
+    mutating func removeShareMember(_ deviceID: String, fromFolderRecordID recordID: UUID) {
+        members[recordID]?.removeAll { $0 == deviceID }
+        folders[recordID]?.sharedWithSyncthingDeviceIDs.removeAll { $0 == deviceID }
     }
 }
 
-private final class FakeAccess: ShareEnrollmentConfigurationAccess, @unchecked Sendable {
+final class FakeAccess: ShareEnrollmentConfigurationAccess, @unchecked Sendable {
     private let lock = NSLock()
     private var stored: FakeDocument
     private let identity: ShareSigningIdentity
@@ -604,6 +611,8 @@ private final class FakeAccess: ShareEnrollmentConfigurationAccess, @unchecked S
         defer { lock.unlock() }
         return stored
     }
+
+    func update(_ body: (inout FakeDocument) -> Void) { lock.withLock { body(&stored) } }
 
     func setAccepting(_ accepting: Bool) {
         lock.lock()
@@ -628,7 +637,7 @@ private final class FakeAccess: ShareEnrollmentConfigurationAccess, @unchecked S
     func signingIdentity() async throws -> ShareSigningIdentity? { identity }
 }
 
-private final class FakeSyncthing: ShareEnrollmentREST, @unchecked Sendable {
+final class FakeSyncthing: ShareEnrollmentREST, @unchecked Sendable {
     private let lock = NSLock()
     private let localID: String
     var folders: [[String: Any]] = []
@@ -680,6 +689,9 @@ private final class FakeSyncthing: ShareEnrollmentREST, @unchecked Sendable {
                 deletedPaths.append(path)
                 if path.hasPrefix("rest/config/devices/") {
                     devices.removeAll { "rest/config/devices/\($0["deviceID"] as? String ?? "")" == path }
+                }
+                if path.hasPrefix("rest/config/folders/") {
+                    folders.removeAll { "rest/config/folders/\($0["id"] as? String ?? "")" == path }
                 }
                 if path == "rest/cluster/pending/folders" { pendingFolders = [:] }
                 return

@@ -277,6 +277,10 @@ struct ManagedShareRecord: Codable, Hashable, Sendable, Identifiable {
     var generation: UInt64
     var revokedSyncthingDeviceIDs: [String]
     var enrollments: [ShareEnrollment]
+    /// On a device that joined: the other members, from the source's newest signed
+    /// list, and when the source issued it (DEC-0047).
+    var memberDeviceIDs: [String]?
+    var memberListIssuedAt: Int64?
 
     var isRecipient: Bool { acceptedInvite != nil && readOnlyInvite == nil && readWriteInvite == nil }
     var sourceMode: ShareSourceMode { activePermission == .readWrite ? .sendReceive : .sendOnly }

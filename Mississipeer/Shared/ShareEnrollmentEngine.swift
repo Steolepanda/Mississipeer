@@ -23,6 +23,7 @@ protocol ShareEnrollmentDocument: Sendable {
     var pairedSyncthingDeviceIDs: Set<String> { get }
     func shareFolderFacts(recordID: UUID) -> ShareEnrollmentFolderFacts?
     mutating func addShareMember(_ deviceID: String, toFolderRecordID recordID: UUID)
+    mutating func removeShareMember(_ deviceID: String, fromFolderRecordID recordID: UUID)
 }
 
 struct ShareSigningIdentity: Sendable {
@@ -95,8 +96,12 @@ struct URLSessionShareEnrollmentREST: ShareEnrollmentREST {
 /// nonce/time, and recipient signature. Share recipients never enter pairedDevices
 /// or the control folder.
 actor ShareEnrollmentEngine<Access: ShareEnrollmentConfigurationAccess> {
-    private let access: Access
-    private let rest: any ShareEnrollmentREST
+    let access: Access
+    let rest: any ShareEnrollmentREST
+    /// By share ID, so a member list never looks older than the one before it.
+    var lastMemberListIssuedAt: [UUID: Int64] = [:]
+    /// Kept once read, so the member pass does not open the Keychain every 5 s.
+    var memberListIdentity: ShareSigningIdentity?
     /// An issued proof is replaced once less than this remains (DEC-0029).
     static var recipientProofRefreshMargin: TimeInterval { 5 * 60 }
 
@@ -362,7 +367,9 @@ actor ShareEnrollmentEngine<Access: ShareEnrollmentConfigurationAccess> {
         guard let configuration = await access.load() else { return }
         let now = Date()
         let timeout: TimeInterval = 15 * 60
+        // A joined share's other members are known devices too (DEC-0047).
         let pairedIDs = configuration.pairedSyncthingDeviceIDs
+            .union(configuration.shares.flatMap { $0.memberDeviceIDs ?? [] })
         let enrolledIDs = Set(configuration.shares.flatMap { share in
             share.enrollments.compactMap { $0.state == .active ? $0.recipientSyncthingDeviceID : nil }
         })
@@ -452,7 +459,6 @@ actor ShareEnrollmentEngine<Access: ShareEnrollmentConfigurationAccess> {
 
     func reconcileRevokedSharePeers() async throws {
         guard let configuration = await access.load() else { return }
-        let pairedIDs = configuration.pairedSyncthingDeviceIDs
         let rawFolders = (try? await getArray("rest/config/folders")) ?? []
         for share in configuration.shares where !share.isRecipient {
             guard let folder = configuration.shareFolderFacts(recordID: share.folderRecordID),
@@ -471,18 +477,24 @@ actor ShareEnrollmentEngine<Access: ShareEnrollmentConfigurationAccess> {
                 )
             }
             for blockedID in blockedIDs {
-                let usedElsewhere = pairedIDs.contains(blockedID) || configuration.shares.contains { otherShare in
-                    guard otherShare.id != share.id else { return false }
-                    if otherShare.enrollments.contains(where: {
-                        $0.recipientSyncthingDeviceID == blockedID && ($0.state == .active || $0.state == .pending)
-                    }) { return true }
-                    return configuration.shareFolderFacts(recordID: otherShare.folderRecordID)?
-                        .sharedWithSyncthingDeviceIDs.contains(blockedID) == true
-                }
+                let usedElsewhere = isShareDeviceInUse(blockedID, in: configuration, besides: share.id)
                 if !usedElsewhere {
                     try? await removeConfiguredShareDevice(deviceID: blockedID)
                 }
             }
+        }
+    }
+
+    /// Whether a paired device record, or a share other than `shareID`, still needs
+    /// the engine to know this device.
+    func isShareDeviceInUse(_ deviceID: String, in configuration: Access.Document, besides shareID: UUID? = nil) -> Bool {
+        configuration.pairedSyncthingDeviceIDs.contains(deviceID) || configuration.shares.contains { share in
+            guard share.id != shareID else { return false }
+            if share.enrollments.contains(where: {
+                $0.recipientSyncthingDeviceID == deviceID && ($0.state == .active || $0.state == .pending)
+            }) { return true }
+            return configuration.shareFolderFacts(recordID: share.folderRecordID)?
+                .sharedWithSyncthingDeviceIDs.contains(deviceID) == true
         }
     }
 
@@ -577,7 +589,7 @@ actor ShareEnrollmentEngine<Access: ShareEnrollmentConfigurationAccess> {
 
     // MARK: - Syncthing calls
 
-    private func ensureShareDevice(deviceID: String, name: String) async throws {
+    func ensureShareDevice(deviceID: String, name: String) async throws {
         let existing = try await getArray("rest/config/devices")
         if existing.contains(where: { $0["deviceID"] as? String == deviceID }) { return }
         let body = try JSONSerialization.data(
@@ -619,7 +631,7 @@ actor ShareEnrollmentEngine<Access: ShareEnrollmentConfigurationAccess> {
         )
     }
 
-    private func removeConfiguredShareDevice(deviceID: String) async throws {
+    func removeConfiguredShareDevice(deviceID: String) async throws {
         try await rest.send("rest/config/devices/\(deviceID.shareEnrollmentPathEncoded)", query: [], method: "DELETE", body: nil)
     }
 
@@ -644,12 +656,12 @@ actor ShareEnrollmentEngine<Access: ShareEnrollmentConfigurationAccess> {
         return names
     }
 
-    private func getObject(_ path: String, query: [URLQueryItem] = []) async throws -> [String: Any] {
+    func getObject(_ path: String, query: [URLQueryItem] = []) async throws -> [String: Any] {
         let data = try await rest.get(path, query: query)
         return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     }
 
-    private func getArray(_ path: String) async throws -> [[String: Any]] {
+    func getArray(_ path: String) async throws -> [[String: Any]] {
         let data = try await rest.get(path, query: [])
         return try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
     }

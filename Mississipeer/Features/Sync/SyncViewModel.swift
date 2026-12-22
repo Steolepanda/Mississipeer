@@ -294,6 +294,12 @@ final class SyncViewModel: ObservableObject {
         await makeOnlineOnly(Self.downloadedPaths(in: folder, under: directory), in: folder)
     }
 
+    /// The folder's peers and how each is doing. Empty while sync is stopped.
+    func peers(of folder: SyncFolder) async -> [FolderPeerStatus] {
+        guard !folder.isRemoteOnly, !folder.isLocalOnly, snapshot.serviceState == .running else { return [] }
+        return await controller.folderPeers(folderID: folder.id)
+    }
+
     func remoteEntries(in folder: SyncFolder, directory: String) async -> [RemoteFolderEntry]? {
         guard !folder.isRemoteOnly, snapshot.serviceState == .running else { return nil }
         return try? await controller.remoteEntries(folderID: folder.id, directory: directory)

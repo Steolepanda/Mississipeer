@@ -40,6 +40,7 @@ private final class MississipeerHelperHost: HelperHost {
             HelperPass("cable") { await cableBridge.reconcile(rest: rest) },
             HelperPass("revoked shares") { try? await enrollment.reconcileRevokedSharePeers() },
             HelperPass("enrollment") { try? await enrollment.processPendingShareEnrollments() },
+            HelperPass("share members") { try? await enrollment.reconcileShareMembers() },
             HelperPass("recipient proofs") { try? await enrollment.refreshRecipientProofs() },
             HelperPass("events and labels") {
                 let names = await manifest.readEvents()

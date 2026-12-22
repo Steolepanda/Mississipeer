@@ -6,6 +6,34 @@ All notable changes to Mississipeer. Detailed verification history lives in
 The format follows Keep a Changelog; the project is pre-1.0 and phases are named
 explicitly rather than by semantic version.
 
+## Unreleased — No master device (2026-12-22)
+
+- **New (Mac, iPhone, iPad):** devices that joined the same folder sync with each other
+  directly, also while the device that shared it is off. Existing folders pick this up by
+  themselves after an update: nothing is joined or downloaded again
+  ([DEC-0047](../decisions/DEC-0047-members-sync-without-the-source.md),
+  evidence). Tested with three real
+  engines on one Mac. On the owner's devices the MacBook Air connected directly to the iPhone
+  and iPad; a transfer with the source off is not yet tried there.
+
+## Unreleased — Folder peer list (2026-12-19)
+
+- **New (Mac, iPhone, iPad):** clicking a folder's peer count ("2 of 3") opens its peer
+  list, like Resilio Sync's: every device the folder is shared with, as **N files to**,
+  **Synced with**, **Not set up on**, **Paused** or **Offline**, with the connection icon.
+  On iPhone and iPad it is the **Peers** row in a folder's ⓘ details. Read on demand from
+  the engine's per-device completion; unit-tested (`FolderPeerListTests`), macOS, iOS and
+  iOS Simulator builds pass, checked in the installed Mac app. Not yet tried on an iPhone or iPad.
+
+## Unreleased — Public beta export (2026-12-14)
+
+- **New (process, no app code changed):** `scripts/export-public` makes public, one-commit
+  copies of Mississipeer and PeerSyncKit without the owner's personal data or test records,
+  and refuses to finish if any known identifier is left
+  ([DEC-0046](../decisions/DEC-0046-public-beta-on-github.md)). The Mac beta is the
+  unsigned Local Test package built from that copy. The procedure is in
+  [`RELEASE-RUNBOOK.md`](../../RELEASE-RUNBOOK.md#public-beta-on-github).
+
 ## Unreleased — Two Macs, iPhone and iPad on one folder (2026-12-10)
 
 - **Verified (no code changed):** one Read & Write folder across the MacBook Pro, the MacBook

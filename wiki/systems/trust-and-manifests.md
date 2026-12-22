@@ -70,6 +70,16 @@ different key for an already-trusted installation ID or Syncthing device ID
   pauses and resumes the folder, because Syncthing does not re-announce a label-only
   change (DEC-0029).
 
+## Member lists
+
+The source announces a signed list of a share's active members, and each member adds the
+others to that folder (`Shared/ShareMemberList.swift`,
+`Shared/ShareEnrollmentEngine+Members.swift`, DEC-0047). Accepted only from the source's own
+offer, signed with the invite's key (or a newer key from another accepted invite of the same
+device and installation), for this share and folder, when newer than
+`ManagedShareRecord.memberListIssuedAt`. The members are kept in `memberDeviceIDs`; they are
+never paired devices and are not swept as provisional ones. A missing list removes nobody.
+
 ## Enrollment policy
 
 - `ShareBootstrapPolicy.maximumConcurrentProvisionalDevices = 32`.

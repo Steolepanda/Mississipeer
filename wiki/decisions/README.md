@@ -74,3 +74,5 @@ evidence instead.
 | DEC-0043 | accepted | 2026-12-04 | [Folder colors travel between devices in an announcement label](DEC-0043-folder-colors-between-devices.md) |
 | DEC-0044 | accepted | 2026-12-09 | [Per-file download progress, no folder walks on the refresh path, and the 2026-12-09 fixes](DEC-0044-download-progress-and-off-path-folder-walks.md) |
 | DEC-0045 | accepted | 2026-12-09 | [Finder tags travel from Macs; iPhone and iPad copy them from the engine's record](DEC-0045-finder-tags-between-devices.md) |
+| DEC-0046 | accepted | 2026-12-14 | [Public beta on GitHub: a scrubbed one-commit copy and the unsigned Local Test package](DEC-0046-public-beta-on-github.md) |
+| DEC-0047 | accepted | 2026-12-22 | [Members of a shared folder sync with each other without the source](DEC-0047-members-sync-without-the-source.md) |

@@ -1,6 +1,6 @@
 # Current State
 
-> Last reviewed: 2026-12-10 (Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
+> Last reviewed: 2026-12-22 (Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
 > Supersedes `PROJECT_STATUS.md`. Detailed history lives in
 > [`changelog/CHANGELOG.md`](changelog/CHANGELOG.md) and `evidence/`.
 
@@ -22,6 +22,22 @@ and the next player controls have passed their automated source gate. The checkl
 
 ## What is true now
 
+- **Devices that joined a folder sync with each other while its source is off**
+  ([DEC-0047](decisions/DEC-0047-members-sync-without-the-source.md)): existing folders
+  pick it up without joining or downloading again. Passed with three real engines
+  (evidence). Installed on both Macs, the iPhone and the iPad, where the
+  Air connects directly to both. **Next:** transfer a file with the source Mac off.
+- **Known failure on macOS 27.3:** 21 `AgentSyncTests` fail, also without this change: a folder
+  URL saved without a trailing slash no longer equals its path read back
+  (`AgentSyncService`). No folder in the owner's settings is saved that way.
+- **A folder's peer count opens its peer list** (Mac, iPhone, iPad): each device with
+  N files to / Synced with / Not set up on / Paused / Offline. Unit-tested and checked in
+  the installed Mac app; not yet tried on the iPhone or iPad.
+- **A public beta can be exported** ([DEC-0046](decisions/DEC-0046-public-beta-on-github.md)):
+  `scripts/export-public` makes one-commit public copies of Mississipeer and PeerSyncKit with
+  the owner's identifiers and test records removed, and the unsigned Local Test package is
+  built from that copy. v0.2.0-beta.1 is public (MIT) at github.com/Steolepanda/Mississipeer and
+  github.com/Steolepanda/PeerSyncKit. Not yet installed by anyone on a second Mac.
 - **Two Macs, an iPhone and an iPad synced one Read & Write folder on real hardware**
   (2026-12-10, evidence): edits, rename, move, delete, conflict, keep-syncing
   with the app closed, restarts, sleep mid-transfer, uploads from the iPhone and iPad, and

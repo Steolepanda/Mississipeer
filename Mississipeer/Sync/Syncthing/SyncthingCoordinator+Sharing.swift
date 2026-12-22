@@ -415,6 +415,7 @@ extension SyncthingCoordinator {
             guard await manager.state() == .running else { continue }
             try? await engine.reconcileRevokedSharePeers()
             try? await engine.processPendingShareEnrollments()
+            try? await engine.reconcileShareMembers()
             try? await engine.refreshRecipientProofs()
             let announced = announcedDeviceNames
             announcedDeviceNames = [:]
@@ -495,6 +496,11 @@ extension SyncConfiguration: ShareEnrollmentDocument {
         guard let index = folders.firstIndex(where: { $0.id == recordID }),
               !folders[index].sharedWithSyncthingDeviceIDs.contains(deviceID) else { return }
         folders[index].sharedWithSyncthingDeviceIDs.append(deviceID)
+    }
+
+    mutating func removeShareMember(_ deviceID: String, fromFolderRecordID recordID: UUID) {
+        guard let index = folders.firstIndex(where: { $0.id == recordID }) else { return }
+        folders[index].sharedWithSyncthingDeviceIDs.removeAll { $0 == deviceID }
     }
 }
 

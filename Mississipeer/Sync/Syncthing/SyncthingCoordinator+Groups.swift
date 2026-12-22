@@ -123,7 +123,10 @@ private struct ColorAnnouncementChanges {
         _ engineDeviceIDs: Set<String>,
         _ localDeviceID: String
     ) {
-        let current = existing.filter { $0.id.hasPrefix(FolderColorAnnouncement.folderIDPrefix) }
+        let current = existing.filter {
+            // Member lists share the prefix and belong to `ShareEnrollmentEngine` (DEC-0047).
+            $0.id.hasPrefix(FolderColorAnnouncement.folderIDPrefix) && !$0.id.hasPrefix(ShareMemberList.folderIDPrefix)
+        }
         var unchanged = Set<String>()
         for record in configuration.folders {
             // A device the engine does not have would be dropped from the folder,

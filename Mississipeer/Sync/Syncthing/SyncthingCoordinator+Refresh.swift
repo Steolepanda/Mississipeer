@@ -325,7 +325,8 @@ extension SyncthingCoordinator {
                     discoveredAt: pending.time
                 )
             }.sorted { $0.discoveredAt > $1.discoveredAt }
-            // A color announcement is data, not a folder to accept (DEC-0043).
+            // A color announcement or member list is data, not a folder to accept
+            // (DEC-0043, DEC-0047); both begin with this prefix.
             let mappedPendingFolders = base.6.filter {
                 !$0.folderID.hasPrefix(FolderColorAnnouncement.folderIDPrefix)
             }.flatMap { folder in
@@ -438,7 +439,11 @@ extension SyncthingCoordinator {
         guard let share = configuration.shares.first(where: { $0.folderRecordID == record.id }),
               share.isRecipient else { return nil }
         guard connections.connections[share.sourceSyncthingDeviceID]?.connected == true else {
-            return .away(sourceName: share.sourceName)
+            // Another member of the share can stand in for the source (DEC-0047).
+            let hasOtherPeer = record.sharedWithSyncthingDeviceIDs.contains {
+                connections.connections[$0]?.connected == true
+            }
+            return hasOtherPeer ? nil : .away(sourceName: share.sourceName)
         }
         return notAdmittedFolderIDs.contains(record.syncthingFolderID) ? .notAdmitted(sourceName: share.sourceName) : nil
         #else
@@ -472,6 +477,54 @@ extension SyncthingCoordinator {
     /// finishes, so the newest event replaces what was known. If nothing has
     /// arrived for a while the cursor starts over, which also recovers from an
     /// engine restart that renumbered its events.
+    func folderPeers(folderID: UUID) async -> [FolderPeerStatus] {
+        guard currentSnapshot.serviceState == .running,
+              let configuration = try? await configurationStore.load(),
+              let record = configuration.folders.first(where: { $0.id == folderID && !$0.isControlFolder })
+        else { return [] }
+        let localID = currentSnapshot.localSyncthingDeviceID
+        let peerIDs = Set(record.sharedWithSyncthingDeviceIDs).subtracting(localID.map { [$0] } ?? [])
+        guard !peerIDs.isEmpty else { return [] }
+
+        // Names this app gave the device win over the name the engine learned.
+        var names: [String: String] = [:]
+        for device in (try? await client.devices()) ?? [] { names[device.deviceID] = device.name }
+        for device in configuration.provisionalShareDevices { names[device.syncthingDeviceID] = device.name }
+        for device in configuration.pairedDevices {
+            if let id = device.syncthingDeviceID { names[id] = device.name }
+        }
+
+        let raw = (try? await client.connections())?.connections ?? [:]
+        var connections: [String: (connected: Bool, paused: Bool, transport: PeerTransport?)] = [:]
+        var completions: [String: (completion: Double, needItems: Int, needBytes: Int64, remoteState: String?)] = [:]
+        for id in peerIDs {
+            guard let connection = raw[id] else { continue }
+            connections[id] = (
+                connection.connected,
+                connection.paused == true,
+                connection.connected
+                    ? PeerTransport.classify(address: connection.address, type: connection.type, isLocal: connection.isLocal)
+                    : nil
+            )
+            guard connection.connected, connection.paused != true,
+                  let completion = try? await client.completion(folderID: record.syncthingFolderID, deviceID: id)
+            else { continue }
+            completions[id] = (
+                completion.completion,
+                completion.needItems ?? 0,
+                completion.needBytes ?? 0,
+                completion.remoteState
+            )
+        }
+        return FolderPeerStatus.list(
+            sharedWith: Array(peerIDs),
+            localDeviceID: localID,
+            names: names,
+            connections: connections,
+            completions: completions
+        )
+    }
+
     func downloadProgress() async -> FolderTransferProgress {
         guard currentSnapshot.serviceState == .running else { return [:] }
         let now = Date()

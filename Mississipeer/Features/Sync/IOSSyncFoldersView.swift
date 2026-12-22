@@ -215,6 +215,7 @@ struct IOSSyncFoldersView: View {
         )) { folder in
             IOSFolderInfoView(
                 folder: folder,
+                viewModel: viewModel,
                 share: share(for: folder),
                 downloadRate: viewModel.snapshot.estimateBytesPerSecond,
                 onDownloadEverything: { Task { await viewModel.downloadEverything(folder) } },
@@ -647,6 +648,7 @@ private struct IOSDeviceStatusView: View {
 private struct IOSFolderInfoView: View {
     @Environment(\.dismiss) private var dismiss
     let folder: SyncFolder
+    let viewModel: SyncViewModel
     let share: ManagedShareRecord?
     let downloadRate: Double?
     let onDownloadEverything: () -> Void
@@ -676,9 +678,17 @@ private struct IOSFolderInfoView: View {
                         Text(wait.message).font(.caption).foregroundStyle(.orange)
                     }
                     LabeledContent("Access", value: folder.mode == .receiveOnly ? "Read Only" : "Read & Write")
-                    LabeledContent("Peers", value: folder.peerCounts.total == 0
-                        ? "None"
-                        : "\(folder.peerCounts.online) of \(folder.peerCounts.total) online")
+                    if folder.peerCounts.total == 0 || folder.isRemoteOnly {
+                        LabeledContent("Peers", value: folder.peerCounts.total == 0
+                            ? "None"
+                            : "\(folder.peerCounts.online) of \(folder.peerCounts.total) online")
+                    } else {
+                        NavigationLink {
+                            FolderPeerListView(viewModel: viewModel, folderID: folder.id)
+                        } label: {
+                            LabeledContent("Peers", value: "\(folder.peerCounts.online) of \(folder.peerCounts.total) online")
+                        }
+                    }
                     if !folder.peerCounts.transports.isEmpty {
                         LabeledContent("Connection") {
                             Label {

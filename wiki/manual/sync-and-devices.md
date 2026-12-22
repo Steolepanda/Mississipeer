@@ -28,7 +28,14 @@ owner of a share can rotate its keys; a recipient cannot.
   Attention**, **Paused**, and **On Other Devices** filters and toolbar search.
   Wide windows show Name, Status, and Peers online (online of all devices sharing
   the folder, whether paired or joined by key);
-  compact windows move the peer count under the name. Hovering or selecting a
+  compact windows move the peer count under the name. Click the peer count (or
+  **Peers online** in Details) for the folder's **peer list**: each device the folder
+  is shared with, with what it is doing — **N files to** (connected and still missing
+  files this Mac has), **Synced with**, **Not set up on** (connected, but the folder
+  is not added there yet), **Paused**, or **Offline** (greyed) — and a cable, Wi-Fi or
+  globe icon for how a connected device is reached. Connected devices come first. The
+  list follows the folder as it changes; it does not show which device files are
+  coming *from*, because the sync engine does not report that per device. Hovering or selecting a
   row shows Pause/Resume, **Share**, and a ⋯ menu; the ⋯ menu and right-click
   menu hold Browse Files, Details, Rescan, Reveal in Finder, Sync Direction,
   Share with Trusted Devices, Manage Share, Download Everything… (selective
@@ -144,6 +151,21 @@ status ("Accepting new recipients" / "New recipients stopped"), the Read Only
 enforcement caveat, and the recipient list appear only on the source Mac,
 because a recipient has no enrollment state of its own.
 
+### When the device that shared the folder is off
+
+There is no master device. Devices that joined the same folder also sync with each other, so
+changes and online-only downloads keep working while the device that shared it is off. On an
+iPhone or iPad this still needs Mississipeer open.
+
+- Every device needs the version of 2026-12-22 or later. Folders you joined earlier pick it up
+  by themselves once they reach the device that shared them; you don't join or download again.
+- That device is still needed to let a new device in, to remove one, and for **Remove Download**.
+- After you remove a device, each of the others stops syncing with it the next time it reaches
+  the device that shared the folder.
+- The devices connect to each other directly, so people you share a folder with can see each
+  other's network address
+  ([DEC-0047](../decisions/DEC-0047-members-sync-without-the-source.md)).
+
 ## Remote-only and conflict states
 
 - A folder that exists on a peer but is not yet on this Mac appears in Sync and
@@ -258,7 +280,7 @@ Folders is one list, one row per folder: its name, then **Peers: N** (a check ma
 when it is up to date), **No peers**, or its state, with a percentage while it
 transfers. The row itself is a progress bar while the folder is busy (see
 [What a folder is doing](#what-a-folder-is-doing)). A crossed-out pencil marks a Read Only folder. The **ⓘ** button opens the
-folder's details: status, access, peers online, size, and Share, Pause/Resume, Check
+folder's details: status, access, peers online (tap it for the same peer list as on the Mac), size, and Share, Pause/Resume, Check
 for Changes and Disconnect. Swiping left or touching and holding a row offers the same
 actions.
 

@@ -1746,6 +1746,206 @@ final class SelectiveSyncthingIntegrationTests: XCTestCase {
         return try XCTUnwrap(folders.first { $0.id == folderID })
     }
 
+    // MARK: - Members of a share without its source (DEC-0047)
+
+    /// Starts from three devices as an earlier version left them: both members
+    /// joined, and each knows only the source.
+    func testShareMembersSyncWithEachOtherWhileTheSourceIsAway() async throws {
+        try await requireOptIn()
+        let scratch = try privateScratchDirectory()
+        let folderID = "ms-members-probe"
+        var peers: [SelectiveSyncthingPeer] = []
+        var ids: [String] = []
+        var roots: [URL] = []
+        for name in ["source", "first", "second"] {
+            let peer = try await makePeer(root: scratch.appendingPathComponent("\(name)-peer", isDirectory: true))
+            try peer.launch()
+            try await peer.waitForHealth()
+            try await assertIsolated(peer)
+            peers.append(peer)
+            ids.append(try await peer.client.systemStatus().myID)
+            let root = scratch.appendingPathComponent("\(name)-folder", isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            roots.append(root)
+        }
+        let addresses = Dictionary(uniqueKeysWithValues: zip(ids, peers.map { "tcp://127.0.0.1:\($0.syncPort)" }))
+        for index in 0..<30 {
+            try deterministicData(count: 8 * 1_024, seed: UInt64(index + 1)).write(to: roots[0].appendingPathComponent("old-\(index).bin"))
+        }
+        try deterministicData(count: 64 * 1_024, seed: 99).write(to: roots[0].appendingPathComponent("later.bin"))
+        // The second member chose everything but one file.
+        let chosen = (0..<30).map { "old-\($0).bin" }
+        try Data((SelectiveIgnorePatterns.patterns(selectedPaths: chosen).joined(separator: "\n") + "\n").utf8)
+            .write(to: roots[2].appendingPathComponent(".stignore"))
+
+        // What the earlier version had saved.
+        let sourceKey = Curve25519.Signing.PrivateKey()
+        let shareID = UUID()
+        let invite = try ShareInvite(
+            shareID: shareID, permission: .readWrite, syncthingFolderID: folderID, folderName: "Members",
+            sourceName: "Source", sourceInstallationID: UUID(), sourceSyncthingDeviceID: ids[0], sourcePrivateKey: sourceKey
+        )
+        func engine(_ index: Int) -> (ShareEnrollmentEngine<FakeAccess>, FakeAccess) {
+            let isSource = index == 0
+            let recordID = UUID()
+            let enrollments = isSource ? [1, 2].map { member in
+                ShareEnrollment(
+                    id: UUID(), recipientInstallationID: UUID(), recipientName: "Member", recipientPublicKey: Data(),
+                    recipientSyncthingDeviceID: ids[member], intendedPermission: .readWrite, state: .active, joinedAt: Date(),
+                    revokedAt: nil, lastProofNonce: nil, lastUpdatedAt: Date()
+                )
+            } : []
+            let share = ManagedShareRecord(
+                id: shareID, folderRecordID: recordID, syncthingFolderID: folderID, folderName: "Members", sourceName: "Source",
+                sourceInstallationID: invite.sourceInstallationID, sourceSyncthingDeviceID: ids[0],
+                readOnlyInvite: nil, readWriteInvite: isSource ? invite : nil, acceptedInvite: isSource ? nil : invite,
+                activePermission: .readWrite, acceptsNewRecipients: isSource, generation: 1,
+                revokedSyncthingDeviceIDs: [], enrollments: enrollments
+            )
+            let access = FakeAccess(
+                document: FakeDocument(shares: [share], folders: [recordID: ShareEnrollmentFolderFacts(
+                    name: "Members", path: roots[index].path, syncthingType: "sendreceive",
+                    sharedWithSyncthingDeviceIDs: isSource ? [ids[1], ids[2]] : [ids[0]]
+                )]),
+                identity: ShareSigningIdentity(
+                    installationID: isSource ? invite.sourceInstallationID : UUID(), privateKey: isSource ? sourceKey : Curve25519.Signing.PrivateKey()
+                )
+            )
+            return (ShareEnrollmentEngine(access: access, rest: LoopbackEnrollmentREST(peer: peers[index], addresses: addresses)), access)
+        }
+        let engines = (0..<3).map(engine)
+        for (index, known) in [[1, 2], [0], [0]].enumerated() {
+            for other in known {
+                try await peers[index].client.putDevice(SyncthingDeviceConfigurationDTO(
+                    deviceID: ids[other], name: "", addresses: [addresses[ids[other]]!]
+                ))
+            }
+            try await peers[index].client.putFolder(SyncthingFolderConfigurationDTO(
+                id: folderID, label: "Members", path: roots[index].path, type: "sendreceive",
+                devices: known.map { SyncthingFolderDeviceDTO(deviceID: ids[$0]) }
+            ))
+        }
+        func passes(_ indices: [Int]) async {
+            for index in indices {
+                try? await engines[index].0.reconcileRevokedSharePeers()
+                try? await engines[index].0.processPendingShareEnrollments()
+                try? await engines[index].0.reconcileShareMembers()
+            }
+        }
+        func contents(_ index: Int, _ name: String) -> Data? { try? Data(contentsOf: roots[index].appendingPathComponent(name)) }
+        func connected(_ index: Int, _ other: Int) async -> Bool {
+            (try? await peers[index].client.connections())?.connections[ids[other]]?.connected == true
+        }
+        func members(_ index: Int) async throws -> Set<String> {
+            Set(try await peers[index].client.folders().first { $0.id == folderID }?.devices.map(\.deviceID) ?? [])
+        }
+
+        try await waitUntil("the members have the source's files", attempts: 600) {
+            contents(1, "later.bin") != nil && chosen.allSatisfy { contents(1, $0) != nil && contents(2, $0) != nil }
+        }
+        for index in 1...2 { try await waitUntilIdle(peers[index], folderID: folderID) }
+        let areStrangers = await connected(1, 2)
+        XCTAssertFalse(areStrangers, "Before the update the members do not know each other")
+        func fileNumbers(_ index: Int) throws -> [Int?] {
+            try chosen.map {
+                try FileManager.default.attributesOfItem(atPath: roots[index].appendingPathComponent($0).path)[.systemFileNumber] as? Int
+            }
+        }
+        let before = [try fileNumbers(1), try fileNumbers(2)]
+        let versionsBefore = try await peers[1].client.fileInfo(folderID: folderID, relativePath: "old-0.bin").global?.version
+
+        // The update: only the background passes run. Nobody joins again.
+        try await waitUntil("the members meet", attempts: 120, interval: .milliseconds(500)) {
+            await passes([0, 1, 2])
+            let first = await connected(1, 2), second = await connected(2, 1)
+            return first && second
+        }
+        for index in 0...2 {
+            let devices = try await members(index)
+            XCTAssertEqual(devices, Set(ids))
+            try await waitUntilIdle(peers[index], folderID: folderID)
+        }
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertEqual([try fileNumbers(1), try fileNumbers(2)], before, "No file is downloaded again")
+        let versionsAfter = try await peers[1].client.fileInfo(folderID: folderID, relativePath: "old-0.bin").global?.version
+        XCTAssertEqual(versionsAfter, versionsBefore, "No file gets a new version")
+        // Settled: another round changes nothing.
+        let labels = try await peers[0].client.folders().map(\.label)
+        await passes([0, 1, 2])
+        let labelsAgain = try await peers[0].client.folders().map(\.label)
+        XCTAssertEqual(labels, labelsAgain)
+
+        // A download removed on one member stays on both other devices.
+        let evicted = try SelectiveEviction.localFiles(under: ["old-0.bin"], root: roots[2])
+        let evictedData = try XCTUnwrap(contents(0, "old-0.bin"))
+        try await waitUntil("the copy is safe to remove") {
+            (try? await SelectiveEviction.verify(
+                evicted, folderID: folderID, localDeviceID: ids[2], trustedHolders: [ids[0]], daemon: peers[2].client
+            )) != nil
+        }
+        let withoutFirst = Array(chosen.dropFirst())
+        _ = try await peers[2].client.setIgnores(folderID: folderID, patterns: SelectiveIgnorePatterns.patterns(selectedPaths: withoutFirst))
+        try await SelectiveEviction.waitUntilRecordedAsIgnored(
+            evicted, folderID: folderID, scanPaths: ["old-0.bin"], daemon: peers[2].client
+        )
+        XCTAssertEqual(SelectiveEviction.removeUnchanged(evicted), [])
+        try await peers[2].client.scan(folderID: folderID)
+        try await Task.sleep(for: .seconds(3))
+        for index in 0...1 {
+            XCTAssertEqual(contents(index, "old-0.bin"), evictedData)
+            let global = try await peers[index].client.fileInfo(folderID: folderID, relativePath: "old-0.bin").global
+            XCTAssertNotEqual(global?.deleted, true)
+        }
+
+        // The source goes away. The members carry on, in both directions.
+        try await peers[0].client.shutdown()
+        try await peers[0].waitForExit()
+        await passes([1, 2])
+        _ = try await peers[2].client.setIgnores(
+            folderID: folderID, patterns: SelectiveIgnorePatterns.patterns(selectedPaths: chosen + ["later.bin", "one.txt", "two.txt"])
+        )
+        try await waitUntil("online-only files download from the other member", attempts: 600) {
+            contents(2, "later.bin") == contents(1, "later.bin") && contents(2, "old-0.bin") == evictedData
+        }
+        try Data("from the first".utf8).write(to: roots[1].appendingPathComponent("one.txt"))
+        try await peers[1].client.scan(folderID: folderID)
+        try await waitUntil("a new file reaches the second member", attempts: 600) { contents(2, "one.txt") == Data("from the first".utf8) }
+        try Data("from the second".utf8).write(to: roots[2].appendingPathComponent("two.txt"))
+        try FileManager.default.removeItem(at: roots[2].appendingPathComponent("old-1.bin"))
+        try await peers[2].client.scan(folderID: folderID)
+        try await waitUntil("a change and a deletion reach the first member", attempts: 600) {
+            contents(1, "two.txt") == Data("from the second".utf8) && contents(1, "old-1.bin") == nil
+        }
+
+        // The source returns and catches up.
+        try peers[0].launch()
+        try await peers[0].waitForHealth()
+        try await waitUntil("the source catches up", attempts: 900) {
+            contents(0, "one.txt") != nil && contents(0, "two.txt") != nil && contents(0, "old-1.bin") == nil
+        }
+        XCTAssertEqual(contents(0, "later.bin"), contents(2, "later.bin"))
+
+        // The source removes the second member; the first one drops it too.
+        engines[0].1.update { document in
+            document.shares[0].enrollments[1].state = .revoked
+            document.shares[0].revokedSyncthingDeviceIDs = [ids[2]]
+            document.removeShareMember(ids[2], fromFolderRecordID: document.shares[0].folderRecordID)
+        }
+        try await waitUntil("the removed member is dropped everywhere", attempts: 120, interval: .milliseconds(500)) {
+            await passes([0, 1, 2])
+            let devices = try await members(1)
+            return devices == [ids[0], ids[1]]
+        }
+        let firstKnows = try await peers[1].client.devices().map(\.deviceID)
+        XCTAssertFalse(firstKnows.contains(ids[2]))
+        try Data("after removal".utf8).write(to: roots[1].appendingPathComponent("two.txt"))
+        try await peers[1].client.scan(folderID: folderID)
+        try await waitUntil("the source still gets changes", attempts: 600) { contents(0, "two.txt") == Data("after removal".utf8) }
+        await passes([0, 1, 2])
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertEqual(contents(2, "two.txt"), Data("from the second".utf8), "A removed member gets nothing from the others")
+    }
+
     private func waitUntilIdle(_ peer: SelectiveSyncthingPeer, folderID: String) async throws {
         try await waitUntil("\(folderID) is idle", attempts: 600) {
             (try? await peer.client.folderStatus(id: folderID))?.state == "idle"
@@ -2403,6 +2603,32 @@ final class SelectiveSyncthingIntegrationTests: XCTestCase {
     }
 }
 
+/// The app's own REST client against a private engine. New devices get a loopback
+/// address, because these engines run without discovery.
+private struct LoopbackEnrollmentREST: ShareEnrollmentREST {
+    let base: URLSessionShareEnrollmentREST
+    let addresses: [String: String]
+
+    init(peer: SelectiveSyncthingPeer, addresses: [String: String]) {
+        let url = URL(string: "http://127.0.0.1:\(peer.guiPort)")!
+        base = URLSessionShareEnrollmentREST(session: .shared) { (url, "private-test-api-key") }
+        self.addresses = addresses
+    }
+
+    func get(_ path: String, query: [URLQueryItem]) async throws -> Data { try await base.get(path, query: query) }
+
+    func send(_ path: String, query: [URLQueryItem], method: String, body: Data?) async throws {
+        var body = body
+        if method == "PUT", path.hasPrefix("rest/config/devices/"), let data = body,
+           var device = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let id = device["deviceID"] as? String, let address = addresses[id] {
+            device["addresses"] = [address]
+            body = try JSONSerialization.data(withJSONObject: device)
+        }
+        try await base.send(path, query: query, method: method, body: body)
+    }
+}
+
 private struct SelectiveRemoteFileRecordWitness {
     var count = 0
     var sequence: Int64?
@@ -2611,7 +2837,8 @@ private final class SelectiveSyncthingPeer {
         return text
     }
 
-    func waitForExit(timeout: TimeInterval = 10) async throws {
+    /// The engine can take more than 10 s to close its database and connections.
+    func waitForExit(timeout: TimeInterval = 30) async throws {
         guard let process, let terminationObservation else { return }
         try await terminationObservation.wait(timeout: timeout)
         guard !process.isRunning else { throw SelectiveHarnessError.processTerminationUnconfirmed }

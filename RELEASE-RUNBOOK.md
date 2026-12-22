@@ -177,6 +177,35 @@ package embeds the current source, and an older ZIP tests code that no longer
 exists. It enables a per-user LaunchAgent instead of `SMAppService`, and
 diagnostics label it **Local Test · not for release**.
 
+## Public beta on GitHub
+
+[DEC-0046](wiki/decisions/DEC-0046-public-beta-on-github.md). Run from the repository root
+with a clean tree, because only committed files are exported. `OUT` must not exist.
+
+```sh
+OUT=<new folder>
+scripts/export-public --out "$OUT" --owner Steolepanda \
+  --author "Steolepanda <306712607+Steolepanda@users.noreply.github.com>" \
+  --version 0.2.0-beta.1
+```
+
+It stops, committing nothing, if any of the owner's identifiers is left in a file, a file
+name or PNG metadata. When it passes, build the beta from the public copy so no private path
+is compiled in:
+
+```sh
+cd "$OUT/Mississipeer/Mississipeer"
+Scripts/bootstrap-syncthing.sh
+Scripts/build-ffmpeg.sh
+MISSISSIPEER_LOCAL_TEST_ZIP="$OUT/Mississipeer-0.2.0-beta.1-mac.zip" Scripts/build-local-test-zip.sh
+```
+
+Check that the app names nothing of the owner's (`strings -a` on every Mach-O in the app,
+plus `codesign -dvv`, which must say `Signature=adhoc` and show no team), then push both
+copies to their public repositories and attach the ZIP and its `.sha256` to a GitHub
+pre-release. A later beta is a fresh export pushed as one more commit, never the private
+history.
+
 ---
 
 ## Known constraints

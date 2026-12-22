@@ -61,10 +61,13 @@ protocol SyncthingControlling: AnyObject {
     func setFolderGroups(_ groups: [SyncFolderGroup]) async throws
     /// Files downloading now, by folder and folder-relative path (DEC-0044).
     func downloadProgress() async -> FolderTransferProgress
+    /// The devices a folder is shared with and how each is doing, read now.
+    func folderPeers(folderID: UUID) async -> [FolderPeerStatus]
 }
 
 extension SyncthingControlling {
     func downloadProgress() async -> FolderTransferProgress { [:] }
+    func folderPeers(folderID: UUID) async -> [FolderPeerStatus] { [] }
     /// Optional queue-management APIs have defaults so older integrations and
     /// previews remain source-compatible while the managed coordinator
     /// provides the persisted implementation.

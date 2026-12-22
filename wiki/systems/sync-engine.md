@@ -66,6 +66,14 @@ daemon response as a new intention.
    the kinds used by its online peers. The connection icon reads
    `SyncSnapshot.connectionTransports`, the union over the snapshot's folders, so a
    private folder hidden by `PrivacyFilteredSyncEngine` contributes nothing.
+   The folder **peer list** is not part of the snapshot: `folderPeers(folderID:)` on
+   `SyncthingControlling` reads it when the list is open, once per published snapshot.
+   It reads `/rest/system/connections` and, for each connected, unpaused peer,
+   `/rest/db/completion` for that folder and device; `FolderPeerStatus.list` turns that
+   into sending (`needItems`/`needBytes` the peer still lacks), synced, not sharing
+   (`remoteState == "notSharing"`), paused or offline. Names come from paired devices,
+   then key-joined devices, then the engine's device name; device IDs are never shown.
+   The list opens only for folders the view already shows, so private mode still applies.
 10. Per folder: status, errors, progress, item counts (`needFiles` and `needBytes` too), the
     last conflict count (counted in the background, never on this path, DEC-0044), sharing, and
     `activity` from `SyncFolderActivityTracker`: `indexing(fraction:)`,
@@ -313,6 +321,11 @@ renames the local Syncthing device from `localhost` to "iPhone"/"iPad" with a
 name-only `PATCH /rest/config/devices/{id}`
 ([DEC-0027](../decisions/DEC-0027-share-recipient-labels.md)). Pairing envelopes
 report `iPadOS` with "My iPad" on iPad and `iOS` with "My iPhone" on iPhone.
+
+A joined folder's `sharedWithSyncthingDeviceIDs` holds the source and, from its signed member
+list, the other members (DEC-0047). Member lists share the color announcements' ID prefix;
+the color pass leaves them alone. On iOS, **Waiting for** the source shows only while no other
+member is connected either.
 
 ## Health and status reduction
 

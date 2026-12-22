@@ -31,6 +31,7 @@ struct MacSyncFoldersView: View {
     @State private var searchText = ""
     @State private var filter: SyncFolderFilter = .all
     @State private var detailFolder: SyncFolder?
+    @State private var peerListFolder: SyncFolder?
     @State private var selectedRowID: UUID?
     @State private var hoveredRowID: UUID?
     @State private var compactLayout = false
@@ -177,6 +178,9 @@ struct MacSyncFoldersView: View {
                 onSave: { await viewModel.setProject($0, for: folder) },
                 onClose: { projectFolder = nil }
             )
+        }
+        .sheet(item: $peerListFolder) { folder in
+            FolderPeerListView(viewModel: viewModel, folderID: folder.id) { peerListFolder = nil }
         }
         .sheet(item: $detailFolder) { folder in
             if let row = viewModel.unifiedRows.first(where: { $0.id == folder.id }) {
@@ -547,9 +551,11 @@ struct MacSyncFoldersView: View {
                     if folder.isPrivate { PrivateFolderBadge() }
                 }
                 if compactLayout {
-                    HStack(spacing: 4) {
-                        Text("\(peerSummary(folder)) peers online")
-                        PeerTransportBadge(transports: folder.peerCounts.transports)
+                    peerButton(row) {
+                        HStack(spacing: 4) {
+                            Text("\(peerSummary(folder)) peers online")
+                            PeerTransportBadge(transports: folder.peerCounts.transports)
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
@@ -562,9 +568,11 @@ struct MacSyncFoldersView: View {
                 .frame(width: 210, alignment: .leading)
                 .help(healthLabel(folder))
             if !compactLayout {
-                HStack(spacing: 6) {
-                    Text(peerSummary(folder)).monospacedDigit()
-                    PeerTransportBadge(transports: folder.peerCounts.transports)
+                peerButton(row) {
+                    HStack(spacing: 6) {
+                        Text(peerSummary(folder)).monospacedDigit()
+                        PeerTransportBadge(transports: folder.peerCounts.transports)
+                    }
                 }
                 .foregroundStyle(isSelected ? Color.white : AppTheme.accent)
                 .frame(width: 100, alignment: .leading)
@@ -607,6 +615,20 @@ struct MacSyncFoldersView: View {
         .help(row.isRemoteOnly ? "Not on this Mac" : "Click to browse \(folder.name)")
         .contextMenu { rowMenuItems(for: row) }
         .accessibilityElement(children: .contain)
+    }
+
+    /// The peer count opens the folder's peer list where the folder is on
+    /// this Mac and synced; elsewhere it stays plain text.
+    @ViewBuilder
+    private func peerButton(_ row: UnifiedSyncFolderRow, @ViewBuilder label: () -> some View) -> some View {
+        if row.isRemoteOnly || row.isLocalOnly {
+            label()
+        } else {
+            Button { peerListFolder = row.folder } label: { label().contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .help("Show the devices \(row.folder.name) syncs with")
+                .accessibilityLabel("\(peerSummary(row.folder)) peers online. Show peer list")
+        }
     }
 
     private func statusText(_ row: UnifiedSyncFolderRow) -> String {
@@ -685,7 +707,18 @@ struct MacSyncFoldersView: View {
             if !row.isRemoteOnly {
                 LabeledContent("Download", value: folder.isSelective ? "Chosen files only (selective sync)" : "Everything")
             }
-            LabeledContent("Peers online", value: peerSummary(folder))
+            LabeledContent("Peers online") {
+                if row.isRemoteOnly || row.isLocalOnly {
+                    Text(peerSummary(folder))
+                } else {
+                    Button(peerSummary(folder)) {
+                        detailFolder = nil
+                        peerListFolder = folder
+                    }
+                    .buttonStyle(.link)
+                    .help("Show the devices \(folder.name) syncs with")
+                }
+            }
             if !folder.peerCounts.transports.isEmpty {
                 LabeledContent("Connection") {
                     Label {
