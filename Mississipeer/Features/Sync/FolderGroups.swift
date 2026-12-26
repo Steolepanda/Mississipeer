@@ -21,6 +21,17 @@ enum SyncFolderGroupFilter: Hashable {
     }
 }
 
+extension FolderExportRequest {
+    /// What the group button's Export item covers.
+    init?(filter: SyncFolderGroupFilter, snapshot: SyncSnapshot) {
+        switch filter.resolved(in: snapshot.folderGroups) {
+        case .all: self.init(name: "Folders", folders: snapshot.folders)
+        case .ungrouped: self.init(group: nil, snapshot: snapshot)
+        case let .group(id): self.init(group: snapshot.folderGroups.first { $0.id == id }, snapshot: snapshot)
+        }
+    }
+}
+
 /// One heading of the Folders list and the rows under it.
 struct SyncFolderSection: Identifiable {
     /// Nil is "No Group", always last.
@@ -142,6 +153,8 @@ struct FolderGroupFilterItems: View {
     let groups: [SyncFolderGroup]
     @Binding var filter: SyncFolderGroupFilter
     @Binding var isGrouped: Bool
+    /// Exports the group shown, or every folder (DEC-0051).
+    let onExport: () -> Void
     let onEdit: () -> Void
 
     var body: some View {
@@ -155,6 +168,8 @@ struct FolderGroupFilterItems: View {
         .pickerStyle(.inline)
         .labelsHidden()
         Divider()
+        Button(filter.resolved(in: groups) == .all ? "Export All Folders…" : "Export \(filter.title(in: groups))…", action: onExport)
+        Divider()
         Toggle("Group by Color", isOn: $isGrouped)
         Button("Edit Groups…", action: onEdit)
     }
@@ -165,6 +180,7 @@ struct FolderGroupHeading: View {
     let section: SyncFolderSection
     let isCollapsed: Bool
     let onToggle: () -> Void
+    let onExport: () -> Void
 
     var body: some View {
         Button(action: onToggle) {
@@ -184,11 +200,13 @@ struct FolderGroupHeading: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { Button("Export \(section.title)…", action: onExport) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(section.title), \(section.rows.count == 1 ? "1 folder" : "\(section.rows.count) folders")")
         .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
         .accessibilityAddTraits([.isButton, .isHeader])
         .accessibilityAction(.default, onToggle)
+        .accessibilityAction(named: "Export \(section.title)", onExport)
     }
 }
 

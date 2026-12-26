@@ -10,6 +10,16 @@ enum FolderDrop {
 
     /// The folders among what was dropped, in order; files are left out.
     static func folders(from providers: [NSItemProvider]) async -> [URL] {
+        let found = await urls(from: providers)
+        return await Task.detached(priority: .userInitiated) { found.filter(FolderImportScan.isFolder) }.value
+    }
+
+    /// A Mississipeer export file among what was dropped (DEC-0051).
+    static func exportFile(from providers: [NSItemProvider]) async -> URL? {
+        await urls(from: providers).first { $0.pathExtension.lowercased() == FolderExportFile.fileExtension }
+    }
+
+    private static func urls(from providers: [NSItemProvider]) async -> [URL] {
         var urls: [URL] = []
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             let url: URL? = await withCheckedContinuation { continuation in
@@ -17,8 +27,7 @@ enum FolderDrop {
             }
             if let url { urls.append(url) }
         }
-        let found = urls
-        return await Task.detached(priority: .userInitiated) { found.filter(FolderImportScan.isFolder) }.value
+        return urls
     }
 }
 

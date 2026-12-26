@@ -1,0 +1,9 @@
+New
+• Export a color group, or all your folders, to one file. Open it on another Mac to add every folder at once, in the place you choose. A password is optional.
+
+Good to know
+• Read & Write, the default, makes Send Only folders Two-Way.
+• Anyone with the file can join those folders for up to 30 days.
+• Both devices need this version.
+
+This is a beta. Keep a backup of anything you sync with it.

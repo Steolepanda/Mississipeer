@@ -143,6 +143,12 @@ uses or creates the directory `FolderAcceptPlan` chose, and removes one it creat
 empty. `joinShare(_:at:usingExistingFiles:)` joins a directory with files as a whole folder
 ([DEC-0048](../decisions/DEC-0048-several-folders-at-once.md)).
 
+`exportFolders` writes one signed key per folder into a `FolderExportFile` and `importFolders`
+joins from one ([DEC-0051](../decisions/DEC-0051-export-a-group-to-a-file.md)). Export creates or
+opens the shares in one configuration save, then lets the refresh repair the engine. Import calls
+the same `join` as `joinShare`, with the color in the same save, never queues, and refreshes once
+at the end. A file's contents are input from another device.
+
 The Folders screen routes Add a Folder (from the sidebar + panel or
 Command-O), share-key destination, and pending folder
 destination requests through one folder importer. **Pause All** in its status
@@ -229,6 +235,7 @@ attribute is written, validated, without following links, inside the folder.
 | Folder rescan interval / watcher | 3600 s, `fsWatcherEnabled = true` | PeerSyncKit `SyncthingFolderConfigurationDTO` |
 | Project folder watcher | 120 s quiet, 1,800 s limit (engine default 10 s) | `ProjectFolderRules.watcherDelay`, `.watcherTimeout` ([DEC-0040](../decisions/DEC-0040-project-folders-and-agent-holds.md)) |
 | Git history copy | first look 60 s after start, then every 900 s; new first bundle after 100 bundles or when additions pass 50 MB and the first bundle; 2 GB kept free | `GitHistoryStore` ([DEC-0049](../decisions/DEC-0049-git-history-copies.md)) |
+| Group export | waits ≤ 30 s for the engine, every 0.5 s; keys with < 7 days left are replaced | `SyncthingCoordinator.waitUntilRunning`, `FolderExportFile.minimumKeyLifetime` ([DEC-0051](../decisions/DEC-0051-export-a-group-to-a-file.md)) |
 | Conflict count | background walk at most every 600 s per folder, ≤ 50,000 items, stops at 100 conflicts; Check for Changes recounts | `SyncFolderConflictCounts` ([DEC-0044](../decisions/DEC-0044-download-progress-and-off-path-folder-walks.md)) |
 | Per-file download progress | engine `DownloadProgress` every 5 s (`progressUpdateIntervalS` left at its default); UI reads it every 2 s while a folder needs bytes; cursor restarts after 20 s with no event | `SyncthingCoordinator.downloadProgress`, `TransferProgressModel.pollInterval` (DEC-0044) |
 | User-facing sync errors | fixed messages; raw error text is never shown | `SyncDiagnosticRedactor` |
@@ -441,6 +448,7 @@ observe only coordinator snapshots.
   pause persistence, folder-ID validation, status reduction.
 - `Mississipeer/Tests/FolderGroupTests.swift` — color-group storage, removal, headings
   and filters.
+- `Mississipeer/Tests/FolderExportTests.swift` — export file, passwords, export and import.
 - `Mississipeer/Tests/MississipeerTests.swift` — pairing refusal, queued share
   summaries, navigation.
 - `Mississipeer/Tests/SelectiveSyncthingIntegrationTests.swift` — private

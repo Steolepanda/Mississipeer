@@ -46,15 +46,7 @@ extension SyncthingCoordinator {
         guard SyncthingDeviceIDValidator.isValid(localStatus.myID) else { throw ShareInviteError.invalidField }
         let identity = try await identityStore.identity()
         let shareID = UUID()
-        let displayName: String
-        #if os(macOS)
-        displayName = Host.current().localizedName ?? "This Mac"
-        #elseif os(iOS)
-        // The device kind, never the owner's device name (DEC-0027).
-        displayName = await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad } ? "iPad" : "iPhone"
-        #else
-        displayName = "This device"
-        #endif
+        let displayName = await shareSourceName()
         let syncthingFolderID = registeredFolder.syncthingFolderID
         let folderName = registeredFolder.name
         let readOnlyInvite = try ShareInvite(
@@ -117,6 +109,17 @@ extension SyncthingCoordinator {
         return share
     }
 
+    func shareSourceName() async -> String {
+        #if os(macOS)
+        return Host.current().localizedName ?? "This Mac"
+        #elseif os(iOS)
+        // The device kind, never the owner's device name (DEC-0027).
+        return await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad } ? "iPad" : "iPhone"
+        #else
+        return "This device"
+        #endif
+    }
+
     func joinShare(_ invite: ShareInvite, at URL: URL) async throws -> ManagedShareRecord {
         try await joinShare(invite, at: URL, usingExistingFiles: false)
     }
@@ -125,6 +128,37 @@ extension SyncthingCoordinator {
     /// holds a copy of this folder (DEC-0048). Everything then syncs, because a
     /// folder that starts with files cannot start selective.
     func joinShare(_ invite: ShareInvite, at URL: URL, usingExistingFiles: Bool) async throws -> ManagedShareRecord {
+        let (share, isNew) = try await join(
+            invite, at: URL, content: usingExistingFiles ? .existingFiles(isProject: false) : .chosenItems
+        )
+        if isNew { await refresh() }
+        return share
+    }
+
+    enum JoinContent {
+        /// Starts empty and downloads what is chosen (DEC-0031).
+        case chosenItems
+        /// Starts empty and downloads everything (DEC-0051).
+        case everything(isProject: Bool)
+        /// Starts from a copy that is already there (DEC-0048).
+        case existingFiles(isProject: Bool)
+    }
+
+    /// Joins without the refresh that shows it, so a batch refreshes once.
+    /// `queues: false` fails while the engine is stopped instead of queueing.
+    func join(
+        _ invite: ShareInvite,
+        at URL: URL,
+        content: JoinContent,
+        color: FolderColorAnnouncement? = nil,
+        queues: Bool = true
+    ) async throws -> (share: ManagedShareRecord, isNew: Bool) {
+        let usingExistingFiles: Bool, syncsEverything: Bool, isProject: Bool
+        switch content {
+        case .chosenItems: (usingExistingFiles, syncsEverything, isProject) = (false, false, false)
+        case let .everything(project): (usingExistingFiles, syncsEverything, isProject) = (false, true, project)
+        case let .existingFiles(project): (usingExistingFiles, syncsEverything, isProject) = (true, true, project)
+        }
         try invite.validateForJoining()
         let canonicalURL = canonical(URL)
         #if os(iOS)
@@ -135,7 +169,7 @@ extension SyncthingCoordinator {
         if let existing = configuration.shares.first(where: { $0.id == invite.shareID }),
            let folder = configuration.folders.first(where: { $0.id == existing.folderRecordID }),
            folder.localURL.map(canonical) == canonicalURL {
-            return existing
+            return (existing, false)
         }
         try SyncthingFolderIDValidator.validateAvailable(
             invite.syncthingFolderID,
@@ -152,7 +186,7 @@ extension SyncthingCoordinator {
         }
         guard await serviceManager.state() == .running else {
             // A queued join would not remember the owner's answer.
-            guard !usingExistingFiles else { throw SyncConfigurationError.syncNotRunning }
+            guard queues, !syncsEverything else { throw SyncConfigurationError.syncNotRunning }
             try await queuePending(.join(invite, canonicalURL))
             throw BackgroundSyncServiceError.notRunning
         }
@@ -181,7 +215,7 @@ extension SyncthingCoordinator {
             // Joined folders start selective: browse everything, download only
             // what is chosen (DEC-0015, DEC-0031). The destination is empty, so
             // no file here can be re-ignored.
-            isSelective: !usingExistingFiles
+            isSelective: !syncsEverything
         )
         let localShare = ManagedShareRecord(
             id: invite.shareID,
@@ -215,9 +249,9 @@ extension SyncthingCoordinator {
             devices: [SyncthingFolderDeviceDTO(deviceID: invite.sourceSyncthingDeviceID)]
         )
         Self.applyFinderTagSync(to: &pendingDTO)
-        if usingExistingFiles {
+        if syncsEverything {
             #if os(macOS)
-            folder.project = try await writeProjectRules(in: canonicalURL)
+            folder.project = try await writeProjectRules(in: canonicalURL, always: isProject)
             if folder.project != nil {
                 pendingDTO.fsWatcherDelayS = ProjectFolderRules.watcherDelay
                 pendingDTO.fsWatcherTimeoutS = ProjectFolderRules.watcherTimeout
@@ -225,14 +259,13 @@ extension SyncthingCoordinator {
             #endif
             do {
                 try await client.putFolder(pendingDTO)
-                try await saveJoined(folder, localShare)
+                try await saveJoined(folder, localShare, color: color)
             } catch {
                 try? await client.deleteFolder(id: invite.syncthingFolderID)
                 if folder.project != nil { try? ProjectFolderRules.writeIgnoreFile(in: canonicalURL, settings: nil) }
                 throw error
             }
-            await refresh()
-            return localShare
+            return (localShare, true)
         }
         // Written before the daemon first sees the folder, so it never starts
         // pulling the whole folder before the patterns are in place.
@@ -254,21 +287,26 @@ extension SyncthingCoordinator {
         // keeps it. Saving first let an interleaved refresh re-PUT the folder
         // with its plain name, and the source never admitted the join.
         do {
-            try await saveJoined(folder, localShare)
+            try await saveJoined(folder, localShare, color: color)
         } catch {
             try? await client.deleteFolder(id: invite.syncthingFolderID)
             try? FileManager.default.removeItem(at: ignoreFile)
             throw error
         }
-        await refresh()
-        return localShare
+        return (localShare, true)
     }
 
-    private func saveJoined(_ folder: ManagedSyncFolderRecord, _ share: ManagedShareRecord) async throws {
+    private func saveJoined(
+        _ folder: ManagedSyncFolderRecord,
+        _ share: ManagedShareRecord,
+        color: FolderColorAnnouncement?
+    ) async throws {
         _ = try await configurationStore.update { latest in
             if !latest.shares.contains(where: { $0.id == share.id }) {
                 latest.folders.append(folder)
                 latest.shares.append(share)
+                // The same rules as a color the source announces (DEC-0043).
+                if let color { _ = latest.merge(color, from: share.sourceSyncthingDeviceID) }
             }
         }
     }
@@ -518,7 +556,8 @@ extension SyncthingCoordinator {
     }
 }
 
-#if os(iOS)
+// The Mac helper has its own document. Debug lets the Mac tests use this one.
+#if os(iOS) || DEBUG
 extension SyncConfiguration: ShareEnrollmentDocument {
     var pairedSyncthingDeviceIDs: Set<String> { Set(pairedDevices.compactMap(\.syncthingDeviceID)) }
 

@@ -172,6 +172,28 @@ status ("Accepting new recipients" / "New recipients stopped"), the Read Only
 enforcement caveat, and the recipient list appear only on the source Mac,
 because a recipient has no enrollment state of its own.
 
+### Move a whole group to another device
+
+Works between Macs, iPhones and iPads that have this version. The devices need not be paired
+([DEC-0051](../decisions/DEC-0051-export-a-group-to-a-file.md)).
+
+1. Put the folders in one color group.
+2. Right-click the group's heading (touch and hold on iPhone and iPad), or open the groups menu,
+   and choose **Export**. Choose Read & Write or Read Only, and a password if you want one.
+   **Read & Write makes Send Only folders Two-Way.**
+3. Save the file, or send it with AirDrop.
+4. On the other device, open the file. You can also use **+ → Import an Export File**, or drop
+   the file on the window on a Mac.
+5. On a Mac, choose the main folder to put them in. A folder there with the same name is used,
+   and matching files are not downloaded again. On iPhone and iPad they go into Mississipeer's
+   own storage, and you choose what downloads unless you pick **Everything**.
+
+Keep Mississipeer running on the first device until the folders have joined. The file works until
+the date it shows, at most 30 days. **Anyone with the file can join these folders**, so send it
+only to people you trust, or add a password. It leaves out, and names, folders you joined from
+another device, folders with **Allow New Devices** off, and Receive Only folders you never shared.
+Folders you add to the group later need a new export.
+
 ### When the device that shared the folder is off
 
 There is no master device. Devices that joined the same folder also sync with each other, so

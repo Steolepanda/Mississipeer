@@ -6,6 +6,17 @@ All notable changes to Mississipeer. Detailed verification history lives in
 The format follows Keep a Changelog; the project is pre-1.0 and phases are named
 explicitly rather than by semantic version.
 
+## Unreleased — Export a group to a file (2026-12-26)
+
+- **New (Mac, iPhone, iPad):** export a color group, or all folders, to one `.mississipeer`
+  file, with an optional password. Opening it on another device adds every folder at once, in
+  the same color group; on a Mac into one place you choose
+  ([DEC-0051](../decisions/DEC-0051-export-a-group-to-a-file.md)).
+- Verified with two real engines on one Mac and in the iPhone Simulator
+  (evidence). Not yet tried between real devices.
+- **Changed:** build number 4, for v0.2.0-beta.4
+  ([release notes](../../docs/release-notes/0.2.0-beta.4.md)).
+
 ## Unreleased — Mac app updates (2026-12-26)
 
 - **New (Mac):** **Mississipeer → Check for Updates…**, and **Updates** in Settings: the version,
@@ -14,7 +25,8 @@ explicitly rather than by semantic version.
   ([DEC-0050](../decisions/DEC-0050-mac-app-updates.md)).
 - **Changed (Mac):** after an update, the helper that syncs without the app is restarted once.
 - Verified with a whole update of a test app (evidence).
-  Not live yet: beta 3 and the first feed are not published.
+  Published on 2026-12-26 as v0.2.0-beta.3, with the first update feed.
+- **Changed:** `scripts/export-public` refuses a file that is a private key.
 - **Changed:** build number 3, for v0.2.0-beta.3
   ([release notes](../../docs/release-notes/0.2.0-beta.3.md)).
 

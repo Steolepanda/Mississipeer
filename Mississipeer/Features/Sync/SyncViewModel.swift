@@ -174,6 +174,61 @@ final class SyncViewModel: ObservableObject {
         errorMessage = FolderBatchFailure.summary(failures, of: acceptances.count)
     }
 
+    /// A finished export: the file's bytes, and a copy to send with AirDrop.
+    struct ExportedFolders {
+        var data: Data
+        var count: Int
+        var expiresAt: Date
+        var skipped: [FolderBatchFailure]
+        var temporaryURL: URL?
+
+        /// The copy holds keys, so it goes as soon as the sheet closes.
+        func removeTemporaryFile() {
+            if let temporaryURL { try? FileManager.default.removeItem(at: temporaryURL.deletingLastPathComponent()) }
+        }
+    }
+
+    /// Several folders' keys in one file (DEC-0051).
+    func export(_ request: FolderExportRequest, permission: SharePermission, password: String) async throws -> ExportedFolders {
+        try await turnSyncOnIfNeeded()
+        let result = try await controller.exportFolders(request.folders.map(\.id), named: request.name, permission: permission)
+        snapshot = await engine.snapshot()
+        let name = request.name
+        return try await Task.detached(priority: .userInitiated) {
+            let data = try result.file.encoded(password: password)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let url = directory.appendingPathComponent(FolderExportFile.fileName(for: name))
+            try? FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+            )
+            let isWritten = (try? data.write(to: url, options: .atomic)) != nil
+            return ExportedFolders(
+                data: data, count: result.file.folders.count, expiresAt: result.expiresAt,
+                skipped: result.skipped, temporaryURL: isWritten ? url : nil
+            )
+        }.value
+    }
+
+    func importFolders(_ joins: [FolderImportJoin], progress: @escaping @Sendable (Int) -> Void) async {
+        isWorking = true
+        defer { isWorking = false }
+        do { try await turnSyncOnIfNeeded() } catch {
+            errorMessage = "Sync could not start. Try again while Mississipeer stays open."
+            return
+        }
+        let failures = await controller.importFolders(joins, progress: progress)
+        snapshot = await engine.snapshot()
+        errorMessage = FolderBatchFailure.summary(failures, of: joins.count)
+    }
+
+    /// On iPhone and iPad sync is off until the first folder. A Mac syncs
+    /// whenever the app is open.
+    private func turnSyncOnIfNeeded() async throws {
+        #if os(iOS)
+        if !snapshot.backgroundSyncEnabled { try await controller.setBackgroundSyncEnabled(true, homeHub: false) }
+        #endif
+    }
+
     func gitHistory(of folder: SyncFolder) async -> [GitHistoryStatus] { await controller.gitHistory(folderID: folder.id) }
 
     /// Nil when it worked, otherwise what to tell the owner.

@@ -137,6 +137,8 @@ test.
   un-ignoring edited files creates conflict copies. `AGENT-SYNC.md` is written, never read.
 - Git history copies (`DEC-0049`): a device writes only below its own ID, a restore never
   replaces Git data or changes a working file, and another device's list is untrusted input.
+- Export files (`DEC-0051`) carry only ordinary signed share keys, never the identity or the
+  private flag. Treat an opened file as input from another device.
 - Default group colors (`DEC-0048`) are only ever appended: the position makes the group's ID.
 - Color announcements (`DEC-0043`) are paused, empty engine folders whose label is the
   message. Never accept, unpause or list one as an offer, and treat the label as input from

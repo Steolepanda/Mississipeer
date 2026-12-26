@@ -1,6 +1,6 @@
 # Current State
 
-> Last reviewed: 2026-12-26 (Mac app updates; Several folders at once and Git history; Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
+> Last reviewed: 2026-12-26 (Group export; Mac app updates; Several folders at once and Git history; Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
 > Supersedes `PROJECT_STATUS.md`. Detailed history lives in
 > [`changelog/CHANGELOG.md`](changelog/CHANGELOG.md) and `evidence/`.
 
@@ -22,14 +22,17 @@ and the next player controls have passed their automated source gate. The checkl
 
 ## What is true now
 
-- **The Mac beta can update itself, but the feed is not live**
-  ([DEC-0050](decisions/DEC-0050-mac-app-updates.md),
-  evidence). The menu command, the settings, the packaging
-  and the signed feed work in a whole-update test on one Mac. The signing key is in the owner's login
-  Keychain (2026-12-26). v0.2.0-beta.3 (build 3) is built from the public copy but not published.
-  **Next (owner):** publish beta 3 and its signed
-  feed ([runbook](../RELEASE-RUNBOOK.md#mac-app-updates)).
-  Team-signed copies on the owner's Macs never use this feed.
+- **A color group can be exported to one file and imported on another Mac, iPhone or iPad**
+  ([DEC-0051](decisions/DEC-0051-export-a-group-to-a-file.md),
+  evidence). Passed with two real engines on one Mac, and
+  installed on this Mac, the iPhone and the iPad Pro (team-signed build 3 over build 1).
+  **Next (owner):** install it on the other Mac, then import a small group on each device.
+- **v0.2.0-beta.3 (build 3) is public, and later betas reach it through the app** (2026-12-26,
+  [DEC-0050](decisions/DEC-0050-mac-app-updates.md),
+  evidence). The signed feed is live. Mississipeer itself
+  has not updated itself yet: **next**, watch the update from beta 3 to beta 4 closely
+  ([runbook](../RELEASE-RUNBOOK.md#mac-app-updates)). Team-signed copies on the owner's Macs never
+  use this feed.
 - **Several folders can be added or accepted at once, and projects carry a copy of their Git
   history** ([DEC-0048](decisions/DEC-0048-several-folders-at-once.md),
   [DEC-0049](decisions/DEC-0049-git-history-copies.md),
@@ -44,7 +47,7 @@ and the next player controls have passed their automated source gate. The checkl
 - **A folder's peer count opens its peer list** (Mac, iPhone, iPad): each device with
   N files to / Synced with / Not set up on / Paused / Offline. Unit-tested and checked in
   the installed Mac app; not yet tried on the iPhone or iPad.
-- **v0.2.0-beta.2 is public on GitHub** (2026-12-22, build 2). Build 2 was uploaded to
+- **v0.2.0-beta.2 was public on GitHub** on 2026-12-22 (build 2). Build 2 was uploaded to
   App Store Connect on 2026-12-23 and accepted for processing; not yet installed from TestFlight.
   **Next (owner):** file the French encryption declaration and upload it; then add Apple's
   compliance code ([runbook](../RELEASE-RUNBOOK.md#app-store-connect-encryption-answers)).

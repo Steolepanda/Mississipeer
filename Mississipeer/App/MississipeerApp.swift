@@ -22,6 +22,8 @@ struct MississipeerApp: App {
                 .preferredColorScheme(appearance.colorScheme)
                 #if os(macOS)
                 .environmentObject(updater)
+                // A link or an export file opens in the window that is there.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 #endif
 
             if #available(iOS 17.0, macOS 14.0, *) {

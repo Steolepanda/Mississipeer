@@ -50,6 +50,9 @@ struct MacSyncFoldersView: View {
     @State private var dropTargetSection: String?
     @State private var foldersToAdd: FolderImportRequestItem?
     @State private var foldersToAccept: FolderAcceptRequest?
+    @State private var exportRequest: FolderExportRequest?
+    @State private var openedExport: FolderFileRequest?
+    @State private var isChoosingExport = false
     @State private var joinWithExistingFiles: (invite: ShareInvite, url: URL)?
     @AppStorage(CollapsedFolderGroups.groupingKey) private var isGrouped = true
     @AppStorage(CollapsedFolderGroups.storageKey) private var collapsedGroups = CollapsedFolderGroups()
@@ -83,6 +86,10 @@ struct MacSyncFoldersView: View {
             }
         }
         .searchable(text: $searchText, prompt: browsingFolder == nil ? "Search folders" : "Search this folder")
+        .modifier(FolderFileSheets(
+            viewModel: viewModel, controller: controller,
+            export: $exportRequest, opened: $openedExport, isChoosingFile: $isChoosingExport
+        ))
         .task {
             await viewModel.load()
             await reloadShares()
@@ -305,6 +312,7 @@ struct MacSyncFoldersView: View {
                     groups: viewModel.snapshot.folderGroups,
                     filter: $groupFilter,
                     isGrouped: $isGrouped,
+                    onExport: { exportRequest = FolderExportRequest(filter: groupFilter, snapshot: viewModel.snapshot) },
                     onEdit: { isEditingGroups = true }
                 )
             } label: {
@@ -449,6 +457,8 @@ struct MacSyncFoldersView: View {
             else { presentFolderImporter(for: .addFolder) }
         case .addFolders(let URLs):
             Task { await addLibraries(at: URLs) }
+        case .importFolders(let URL):
+            if let URL { openedExport = FolderFileRequest(url: URL) } else { isChoosingExport = true }
         case .enterKey(let text):
             shareKeyText = text
             isShowingShareKey = true
@@ -586,7 +596,9 @@ struct MacSyncFoldersView: View {
         // A search always shows what it found.
         let isCollapsed = searchText.isEmpty && collapsedGroups.contains(section.id)
         return VStack(spacing: 0) {
-            FolderGroupHeading(section: section, isCollapsed: isCollapsed) { collapsedGroups.toggle(section.id) }
+            FolderGroupHeading(section: section, isCollapsed: isCollapsed) { collapsedGroups.toggle(section.id) } onExport: {
+                exportRequest = FolderExportRequest(group: section.group, snapshot: viewModel.snapshot)
+            }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(Color.primary.opacity(dropTargetSection == section.id ? 0.14 : 0.05))
@@ -609,6 +621,10 @@ struct MacSyncFoldersView: View {
     private func drop(_ providers: [NSItemProvider], on groupID: UUID?) {
         Task { @MainActor in
             if FolderDrop.hasFiles(providers) {
+                if let file = await FolderDrop.exportFile(from: providers) {
+                    openedExport = FolderFileRequest(url: file)
+                    return
+                }
                 let folders = await FolderDrop.folders(from: providers)
                 if folders.isEmpty { viewModel.errorMessage = "Only folders can be synced. Drop a folder instead." }
                 await addLibraries(at: folders, groupID: groupID)

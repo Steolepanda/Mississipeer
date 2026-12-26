@@ -25,14 +25,14 @@ extension SyncthingCoordinator {
 
     /// Media comes after registration: a folder belongs to sync even when its
     /// media cannot be read. The refresh saves which library each folder has.
-    private func indexThenRefresh(_ folders: [URL]) async {
+    func indexThenRefresh(_ folders: [URL]) async {
         await indexer.start()
         if !folders.isEmpty { await indexer.addFolders(at: folders) }
         await refresh()
     }
 
     /// The app's own words, never an engine or file system error.
-    private static func batchMessage(_ error: Error) -> String {
+    static func batchMessage(_ error: Error) -> String {
         (error as? SyncConfigurationError)?.errorDescription ?? "It could not be added. Check the folder and try again."
     }
 
@@ -219,18 +219,20 @@ extension SyncthingCoordinator {
                     added.append(destination)
                     continue
                 }
-                if isNew {
-                    // Only what was made above: `rmdir` refuses a directory with
-                    // anything else in it.
-                    try? FileManager.default.removeItem(at: item.destination.appendingPathComponent(ProjectFolderRules.ignoreFileName))
-                    rmdir(item.destination.path)
-                }
+                if isNew { Self.removeUnusedDirectory(item.destination) }
                 failures.append(FolderBatchFailure(name: item.folder.name, message: Self.batchMessage(error)))
             }
         }
         folderBatchesInProgress -= 1
         await indexThenRefresh(added)
         return failures
+    }
+
+    /// Only for a directory made for a folder that then could not be added:
+    /// `rmdir` refuses one with anything but the skip rules in it.
+    static func removeUnusedDirectory(_ directory: URL) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(ProjectFolderRules.ignoreFileName))
+        rmdir(directory.path)
     }
 
     private func accept(

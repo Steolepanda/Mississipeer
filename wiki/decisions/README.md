@@ -79,3 +79,4 @@ evidence instead.
 | DEC-0048 | accepted | 2026-12-25 | [Add and accept several folders at once, and start from a copy that is already there](DEC-0048-several-folders-at-once.md) |
 | DEC-0049 | accepted | 2026-12-25 | [Project folders carry a copy of their Git history](DEC-0049-git-history-copies.md) |
 | DEC-0050 | accepted | 2026-12-26 | [The Mac beta updates itself with Sparkle, from a signed feed on GitHub](DEC-0050-mac-app-updates.md) |
+| DEC-0051 | accepted | 2026-12-26 | [Export a color group to one file, and import it on another device](DEC-0051-export-a-group-to-a-file.md) |

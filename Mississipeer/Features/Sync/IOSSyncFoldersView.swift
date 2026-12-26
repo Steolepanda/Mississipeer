@@ -34,6 +34,9 @@ struct IOSSyncFoldersView: View {
     @State private var folderToClear: SyncFolder?
     @State private var groupFilter: SyncFolderGroupFilter = .all
     @State private var isEditingGroups = false
+    @State private var exportRequest: FolderExportRequest?
+    @State private var openedExport: FolderFileRequest?
+    @State private var isChoosingExport = false
     @AppStorage(CollapsedFolderGroups.groupingKey) private var isGrouped = true
     @AppStorage(CollapsedFolderGroups.storageKey) private var collapsedGroups = CollapsedFolderGroups()
 
@@ -50,6 +53,10 @@ struct IOSSyncFoldersView: View {
 
     var body: some View {
         dialogs(sheets(listContent))
+            .modifier(FolderFileSheets(
+                viewModel: viewModel, controller: controller,
+                export: $exportRequest, opened: $openedExport, isChoosingFile: $isChoosingExport
+            ))
     }
 
     private var listContent: some View {
@@ -69,6 +76,8 @@ struct IOSSyncFoldersView: View {
                     } header: {
                         FolderGroupHeading(section: section, isCollapsed: collapsedGroups.contains(section.id)) {
                             withAnimation { collapsedGroups.toggle(section.id) }
+                        } onExport: {
+                            exportRequest = FolderExportRequest(group: section.group, snapshot: viewModel.snapshot)
                         }
                         .padding(.vertical, 4)
                     }
@@ -149,6 +158,7 @@ struct IOSSyncFoldersView: View {
                         groups: viewModel.snapshot.folderGroups,
                         filter: $groupFilter,
                         isGrouped: $isGrouped,
+                        onExport: { exportRequest = FolderExportRequest(filter: groupFilter, snapshot: viewModel.snapshot) },
                         onEdit: { isEditingGroups = true }
                     )
                 } label: {
@@ -368,6 +378,11 @@ struct IOSSyncFoldersView: View {
                 keyEntryText = ""
             } label: {
                 SwiftUI.Label("Enter a Key or Link", systemImage: "key.fill")
+            }
+            Button {
+                isChoosingExport = true
+            } label: {
+                SwiftUI.Label("Import an Export File", systemImage: "square.and.arrow.down")
             }
         } label: {
             label()

@@ -1946,6 +1946,110 @@ final class SelectiveSyncthingIntegrationTests: XCTestCase {
         XCTAssertEqual(contents(2, "two.txt"), Data("from the second".utf8), "A removed member gets nothing from the others")
     }
 
+    // MARK: - A group in one file (DEC-0051)
+
+    /// Two real engines and two real coordinators. The source exports a group with a
+    /// password; the other Mac, which is not paired, imports it into one place.
+    func testAGroupExportedOnOneMacSyncsAfterOneImportOnAnother() async throws {
+        try await requireOptIn()
+        let scratch = try privateScratchDirectory()
+        var peers: [SelectiveSyncthingPeer] = [], ids: [String] = [], stores: [SyncConfigurationStore] = []
+        var coordinators: [SyncthingCoordinator] = [], places: [URL] = []
+        for name in ["source", "second"] {
+            let peer = try await makePeer(root: scratch.appendingPathComponent("\(name)-peer", isDirectory: true))
+            try peer.launch()
+            try await peer.waitForHealth()
+            try await assertIsolated(peer)
+            peers.append(peer)
+            ids.append(try await peer.client.systemStatus().myID)
+            let state = scratch.appendingPathComponent("\(name)-state", isDirectory: true)
+            let place = scratch.appendingPathComponent("\(name)-parking", isDirectory: true)
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            places.append(SyncPathValidator.canonical(place))
+            let store = SyncConfigurationStore(fileURL: state.appendingPathComponent("configuration.json"))
+            stores.append(store)
+            coordinators.append(SyncthingCoordinator(
+                configurationStore: store,
+                identityStore: DeviceIdentityStore(localTestIdentityFileURL: state.appendingPathComponent("identity.json")),
+                serviceManager: PeerServiceManager(port: peer.guiPort), indexer: MockMediaLibraryIndexer(),
+                manifestRepository: SignedManifestRepository(
+                    directoryURL: state.appendingPathComponent("manifests", isDirectory: true),
+                    sequenceStateURL: state.appendingPathComponent("manifest-state.json")
+                )
+            ))
+        }
+        func write(_ data: Data, _ index: Int, _ path: String, modified: Date? = nil) throws {
+            let url = places[index].appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+            if let modified { try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path) }
+        }
+        func contents(_ index: Int, _ path: String) -> Data? { try? Data(contentsOf: places[index].appendingPathComponent(path)) }
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        let shared = deterministicData(count: 300_000, seed: 3)
+        try write(Data("package".utf8), 0, "App/Package.swift")
+        try write(Data("private".utf8), 0, "App/.git/HEAD")
+        try write(shared, 0, "Notes/same.bin", modified: old)
+        try write(shared, 1, "Notes/same.bin", modified: old)
+        for index in 0..<8 { try write(deterministicData(count: 4_096, seed: UInt64(index + 1)), 0, "Folder \(index)/file.bin") }
+        let names = ["App", "Notes"] + (0..<8).map { "Folder \($0)" }
+        let fileNumber = try FileManager.default.attributesOfItem(atPath: places[1].appendingPathComponent("Notes/same.bin").path)[.systemFileNumber] as? Int
+
+        // The owner's steps: a group, Export, and Import.
+        let group = SyncFolderGroup(id: UUID(), name: "Parking", colorHex: "FF6FB5")
+        try await coordinators[0].setFolderGroups([group])
+        let addFailures = await coordinators[0].addFolders(names.map { FolderAddition(url: places[0].appendingPathComponent($0), groupID: group.id) })
+        XCTAssertEqual(addFailures, [])
+        let sourceSnapshot = await coordinators[0].snapshot()
+        let request = try XCTUnwrap(FolderExportRequest(group: group, snapshot: sourceSnapshot))
+        XCTAssertEqual(request.folders.count, names.count)
+        let result = try await coordinators[0].exportFolders(request.folders.map(\.id), named: "Parking", permission: .readWrite)
+        XCTAssertEqual(result.skipped, [])
+        guard case let .locked(locked) = try FolderExportFile.open(result.file.encoded(password: "panda")) else { return XCTFail("Not locked") }
+        let items = try locked.unlock(password: "panda").readableFolders().items
+        let plans = FolderAcceptPlan.plans(for: items.map {
+            PendingFolder(syncthingFolderID: $0.id, name: $0.name, offeredBySyncthingDeviceID: ids[0])
+        }, in: places[1], synced: [])
+        XCTAssertEqual(plans.filter(\.hasExistingFiles).map(\.folder.name), ["Notes"])
+        let failures = await coordinators[1].importFolders(zip(items, plans).map { item, plan in
+            FolderImportJoin(item: item, destination: plan.destination, usesExistingFiles: plan.hasExistingFiles, downloadsEverything: true)
+        }) { _ in }
+        XCTAssertEqual(failures, [])
+
+        // Loopback has no discovery, so each engine is told where the other is.
+        // The source meets the other Mac only through its signed proofs.
+        try await peers[1].client.putDevice(SyncthingDeviceConfigurationDTO(
+            deviceID: ids[0], name: "Source", addresses: ["tcp://127.0.0.1:\(peers[0].syncPort)"]
+        ))
+        let access = CoordinatorEnrollmentAccess(
+            store: stores[0],
+            identityStore: DeviceIdentityStore(localTestIdentityFileURL: scratch.appendingPathComponent("source-state/identity.json"))
+        )
+        let enrollment = ShareEnrollmentEngine(access: access, rest: LoopbackEnrollmentREST(
+            peer: peers[0], addresses: [ids[1]: "tcp://127.0.0.1:\(peers[1].syncPort)"]
+        ))
+        let started = Date()
+        try await waitUntil("every folder arrives", attempts: 100, interval: .milliseconds(500)) {
+            try? await enrollment.processPendingShareEnrollments()
+            return contents(1, "App/Package.swift") != nil && (0..<8).allSatisfy { contents(1, "Folder \($0)/file.bin") == contents(0, "Folder \($0)/file.bin") }
+        }
+        print("Exported group of \(names.count) folders arrived after \(Int(Date().timeIntervalSince(started))) s")
+        XCTAssertNil(contents(1, "App/.git/HEAD"), "Git data stays where it is")
+        for item in items { try await waitUntilIdle(peers[1], folderID: item.id) }
+        let after = try FileManager.default.attributesOfItem(atPath: places[1].appendingPathComponent("Notes/same.bin").path)[.systemFileNumber] as? Int
+        XCTAssertEqual(after, fileNumber, "A matching copy is not downloaded again")
+        let conflicts = try FileManager.default.subpathsOfDirectory(atPath: places[1].path).filter { $0.contains("sync-conflict") }
+        XCTAssertEqual(conflicts, [])
+        let second = try await stores[1].load()
+        XCTAssertTrue(second.folders.filter { !$0.isControlFolder }.allSatisfy { $0.groupID == group.id && !$0.isSelective })
+        XCTAssertEqual(second.folderGroups.first { $0.id == group.id }?.name, "Parking")
+
+        // Two-Way: a change made on the second Mac comes back.
+        try write(Data("from the second".utf8), 1, "Folder 3/new.txt")
+        try await peers[1].client.scan(folderID: XCTUnwrap(items.first { $0.name == "Folder 3" }).id)
+        try await waitUntil("a change comes back", attempts: 600) { contents(0, "Folder 3/new.txt") == Data("from the second".utf8) }
+    }
+
     private func waitUntilIdle(_ peer: SelectiveSyncthingPeer, folderID: String) async throws {
         try await waitUntil("\(folderID) is idle", attempts: 600) {
             (try? await peer.client.folderStatus(id: folderID))?.state == "idle"
@@ -2670,6 +2774,18 @@ private struct SelectiveSyncthingPair {
         throw SelectiveHarnessError.timedOut
     }
 
+}
+
+private actor PeerServiceManager: BackgroundSyncServiceManaging {
+    let port: Int
+    init(port: Int) { self.port = port }
+    func state() async -> BackgroundServiceState { .running }
+    func setEnabled(_ enabled: Bool) async throws {}
+    func runtime() async throws -> SyncthingRuntimeInfo {
+        SyncthingRuntimeInfo(apiBaseURL: URL(string: "http://127.0.0.1:\(port)")!, apiKey: "private-test-api-key",
+                             processIdentifier: nil, version: "v2.1.2", startedAt: Date(), syncPort: nil)
+    }
+    func openApprovalSettings() async {}
 }
 
 private final class SelectiveSyncthingPeer {

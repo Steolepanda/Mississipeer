@@ -34,6 +34,12 @@ protocol SyncthingControlling: AnyObject {
     func joinShare(_ invite: ShareInvite, at URL: URL) async throws -> ManagedShareRecord
     /// Joins into a directory that already holds a copy, on Mac (DEC-0048).
     func joinShare(_ invite: ShareInvite, at URL: URL, usingExistingFiles: Bool) async throws -> ManagedShareRecord
+    /// Keys for several folders in one file (DEC-0051), made where they are missing.
+    /// Read & Write turns a Send Only folder Two-Way.
+    func exportFolders(_ folderIDs: [UUID], named name: String, permission: SharePermission) async throws -> FolderExportResult
+    /// Joins the folders of an export file; returns the ones that could not be added.
+    /// `progress` gets how many are finished.
+    func importFolders(_ joins: [FolderImportJoin], progress: @escaping @Sendable (Int) -> Void) async -> [FolderBatchFailure]
     func activateReadWriteShare(shareID: UUID) async throws
     func setShareAcceptingNewRecipients(shareID: UUID, accepting: Bool) async throws
     func stopAcceptingShareRecipients(shareID: UUID) async throws
@@ -94,6 +100,12 @@ extension SyncthingControlling {
     func joinShare(_ invite: ShareInvite, at URL: URL, usingExistingFiles: Bool) async throws -> ManagedShareRecord {
         guard !usingExistingFiles else { throw SyncConfigurationError.macOnly }
         return try await joinShare(invite, at: URL)
+    }
+    func exportFolders(_ folderIDs: [UUID], named name: String, permission: SharePermission) async throws -> FolderExportResult {
+        throw FolderExportError.nothingToExport
+    }
+    func importFolders(_ joins: [FolderImportJoin], progress: @escaping @Sendable (Int) -> Void) async -> [FolderBatchFailure] {
+        joins.map { FolderBatchFailure(name: $0.item.name, message: "It could not be added.") }
     }
     func gitHistory(folderID: UUID) async -> [GitHistoryStatus] { [] }
     func saveGitHistory(folderID: UUID) async throws { throw GitHistoryError.notEnabled }

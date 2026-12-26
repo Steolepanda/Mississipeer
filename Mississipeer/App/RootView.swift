@@ -15,12 +15,15 @@ enum SyncAddAction: Identifiable, Equatable {
     /// Folders dropped on the window (DEC-0048).
     case addFolders([URL])
     case enterKey(String)
+    /// An export file, or nil to choose one (DEC-0051).
+    case importFolders(URL?)
 
     var id: String {
         switch self {
         case .addFolder(let URL): "add-folder:\(URL?.absoluteString ?? "picker")"
         case .addFolders(let URLs): "add-folders:\(URLs.map(\.absoluteString).joined(separator: ","))"
         case .enterKey(let text): "enter-key:\(text)"
+        case .importFolders(let URL): "import:\(URL?.absoluteString ?? "picker")"
         }
     }
 }
@@ -41,6 +44,25 @@ struct RootView: View {
     #endif
 
     var body: some View {
+        shell
+            // Also while the introduction shows: a new Mac may be set up by
+            // opening an export file.
+            .onOpenURL(perform: open)
+    }
+
+    private func open(_ URL: URL) {
+        if URL.isFileURL {
+            guard URL.pathExtension.lowercased() == FolderExportFile.fileExtension else { return }
+            syncAddAction = .importFolders(URL)
+        } else {
+            guard URL.scheme?.lowercased() == "mississipeer", URL.host?.lowercased() == "share" else { return }
+            syncAddAction = .enterKey(URL.absoluteString)
+        }
+        selectedSection = .folders
+        syncOnboardingCompleted = true
+    }
+
+    @ViewBuilder private var shell: some View {
         #if os(macOS)
         if syncOnboardingCompleted {
             navigation
@@ -133,11 +155,6 @@ struct RootView: View {
         }
         #endif
         }
-        .onOpenURL { URL in
-            guard URL.scheme?.lowercased() == "mississipeer", URL.host?.lowercased() == "share" else { return }
-            selectedSection = .folders
-            syncAddAction = .enterKey(URL.absoluteString)
-        }
         #if os(macOS)
         .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer(hiddenIn: selectedSection) }
         #endif
@@ -207,6 +224,9 @@ struct RootView: View {
                 case .enterKey:
                     selectedSection = .folders
                     syncAddAction = .enterKey("")
+                case .importFile:
+                    selectedSection = .folders
+                    syncAddAction = .importFolders(nil)
                 case .pairDevice:
                     selectedSection = .settings
                     pairingRequested = true
@@ -295,6 +315,11 @@ struct RootView: View {
     private func handleFolderDrop(_ providers: [NSItemProvider]) -> Bool {
         guard FolderDrop.hasFiles(providers) else { return false }
         Task { @MainActor in
+            if let file = await FolderDrop.exportFile(from: providers) {
+                selectedSection = .folders
+                syncAddAction = .importFolders(file)
+                return
+            }
             let folders = await FolderDrop.folders(from: providers)
             guard !folders.isEmpty else {
                 dropError = "Only folders can be synced. Drop a folder instead."
@@ -310,7 +335,7 @@ struct RootView: View {
 
 #if os(macOS)
 private enum AddPanelChoice: CaseIterable, Identifiable {
-    case addFolder, enterKey, pairDevice
+    case addFolder, enterKey, importFile, pairDevice
 
     var id: Self { self }
 
@@ -318,6 +343,7 @@ private enum AddPanelChoice: CaseIterable, Identifiable {
         switch self {
         case .addFolder: "Add a Folder"
         case .enterKey: "Enter a Key or Link"
+        case .importFile: "Import an Export File"
         case .pairDevice: "Pair a Device"
         }
     }
@@ -326,6 +352,7 @@ private enum AddPanelChoice: CaseIterable, Identifiable {
         switch self {
         case .addFolder: "Sync a folder from this Mac with your devices. Its media appears in Media."
         case .enterKey: "Receive a folder someone shared with you."
+        case .importFile: "Add a group of folders exported on another device, all at once."
         case .pairDevice: "Link another Mac with a pairing code so you can share folders with it."
         }
     }
@@ -334,6 +361,7 @@ private enum AddPanelChoice: CaseIterable, Identifiable {
         switch self {
         case .addFolder: "folder.fill.badge.plus"
         case .enterKey: "key.fill"
+        case .importFile: "square.and.arrow.down"
         case .pairDevice: "qrcode"
         }
     }
@@ -368,7 +396,7 @@ private struct AddPanel: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hovered = $0 ? choice : (hovered == choice ? nil : hovered) }
-                if choice == .enterKey { Divider().padding(.horizontal, 18) }
+                if choice == .importFile { Divider().padding(.horizontal, 18) }
             }
         }
         .padding(.vertical, 6)

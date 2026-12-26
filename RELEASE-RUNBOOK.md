@@ -232,7 +232,7 @@ history.
 2026-12-26 in the owner's login Keychain, account `mississipeer-beta`; its public half is in
 `Mississipeer/BetaUpdates.plist`. Never create another: betas already installed accept only this
 one. Keep a backup of it. This writes the private key to a file, which belongs in a password
-manager and nowhere else:
+manager and nowhere else, never in this folder (the export and `.gitignore` both block it):
 
 ```sh
 .build/sparkle/output/bin/generate_keys --account mississipeer-beta -x <private file>
