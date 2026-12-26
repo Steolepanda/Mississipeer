@@ -416,6 +416,60 @@ final class MississipeerTests: XCTestCase {
         XCTAssertEqual(JoinOrderURLProtocol.ignorePatternsPosted().first, ["*"])
     }
 
+    #if os(macOS)
+    /// DEC-0048: a copy that is already here is refused until the owner says to
+    /// use it, then joins whole, with the project rules on disk first.
+    func testJoinUsesACopyThatIsAlreadyHereOnlyWhenTold() async throws {
+        let root = temporaryDirectoryURL()
+        let configurationURL = root.appendingPathComponent("configuration.json")
+        let destination = root.appendingPathComponent("Copy", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: destination.appendingPathComponent("main.swift"))
+        try Data("*.log\n".utf8).write(to: destination.appendingPathComponent(".stignore"))
+        let invite = try ShareInvite(
+            shareID: UUID(), permission: .readOnly, syncthingFolderID: "existing-copy",
+            folderName: "App", sourceName: "Source Mac", sourceInstallationID: UUID(),
+            sourceSyncthingDeviceID: "AEAQCAI-BAEAQCA-AIBAEAQ-CAIBAEC-AQCAIBA-EAQCAIA-BAEAQCA-IBAEAQC",
+            sourcePrivateKey: Curve25519.Signing.PrivateKey()
+        )
+        JoinOrderURLProtocol.configure(
+            localDeviceID: "AIBAEAQ-CAIBAEC-AQCAIBA-EAQCAIA-BAEAQCA-IBAEAQC-CAIBAEA-QCAIBA7",
+            configurationURL: configurationURL, shareID: invite.shareID
+        )
+        defer { JoinOrderURLProtocol.reset() }
+        let session = URLSessionConfiguration.ephemeral
+        session.protocolClasses = [JoinOrderURLProtocol.self]
+        let coordinator = SyncthingCoordinator(
+            configurationStore: SyncConfigurationStore(fileURL: configurationURL),
+            identityStore: DeviceIdentityStore(localTestIdentityFileURL: root.appendingPathComponent("identity.json")),
+            serviceManager: RunningJoinServiceManager(),
+            indexer: MockMediaLibraryIndexer(),
+            manifestRepository: SignedManifestRepository(
+                directoryURL: root.appendingPathComponent("manifests", isDirectory: true),
+                sequenceStateURL: root.appendingPathComponent("manifest-state.json")
+            ),
+            session: URLSession(configuration: session)
+        )
+        do {
+            _ = try await coordinator.joinShare(invite, at: destination)
+            XCTFail("A folder with files needs the owner's answer")
+        } catch SyncConfigurationError.destinationNotEmpty {}
+        XCTAssertNil(JoinOrderURLProtocol.firstFolderPut())
+
+        _ = try await coordinator.joinShare(invite, at: destination, usingExistingFiles: true)
+        let put = try XCTUnwrap(JoinOrderURLProtocol.firstFolderPut())
+        XCTAssertTrue(put.label.hasPrefix(ShareJoinProof.labelPrefix))
+        XCTAssertFalse(put.recordWasSaved)
+        let saved = try await SyncConfigurationStore(fileURL: configurationURL).load()
+        let record = try XCTUnwrap(saved.folders.first { $0.shareID == invite.shareID })
+        XCTAssertFalse(record.isSelective)
+        XCTAssertEqual(record.project, ProjectFolderSettings())
+        let rules = try String(contentsOf: destination.appendingPathComponent(".stignore"), encoding: .utf8)
+        XCTAssertTrue(rules.contains("\n.git\n") && rules.hasSuffix("*.log\n"))
+        XCTAssertEqual(try String(contentsOf: destination.appendingPathComponent("main.swift"), encoding: .utf8), "mine")
+    }
+    #endif
+
     func testPairingRefusesToReplaceAnAlreadyTrustedDevice() async throws {
         let root = temporaryDirectoryURL()
         let identityStore = DeviceIdentityStore(localTestIdentityFileURL: root.appendingPathComponent("identity.json"))

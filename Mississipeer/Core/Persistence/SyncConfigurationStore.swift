@@ -164,12 +164,15 @@ struct SyncConfiguration: Codable, Hashable, Sendable {
     /// Color groups in the owner's order (DEC-0042). A file without the key gets
     /// the defaults; an empty list means the owner removed them all.
     var folderGroups: [SyncFolderGroup] = SyncFolderGroup.defaults
+    /// Which set of default colors this file has been given (DEC-0048).
+    private var folderGroupPalette = SyncFolderGroup.paletteVersion
 
     static let empty = SyncConfiguration()
 
     private enum CodingKeys: String, CodingKey {
         case version, preferences, pairedDevices, folders, controlFolderID, shares
         case pendingShareOperations, pendingShareOperationErrors, provisionalShareDevices, folderGroups
+        case folderGroupPalette
     }
 
     init(
@@ -208,6 +211,14 @@ struct SyncConfiguration: Codable, Hashable, Sendable {
         pendingShareOperationErrors = try container.decodeIfPresent([String: String].self, forKey: .pendingShareOperationErrors) ?? [:]
         provisionalShareDevices = try container.decodeIfPresent([ShareProvisionalDevice].self, forKey: .provisionalShareDevices) ?? []
         folderGroups = try container.decodeIfPresent([SyncFolderGroup].self, forKey: .folderGroups) ?? SyncFolderGroup.defaults
+        // Colors added since this file was saved. Once saved again they are the
+        // owner's: one that is removed stays away, and an empty list means the
+        // owner removed them all.
+        if try container.decodeIfPresent(Int.self, forKey: .folderGroupPalette) ?? 1 < SyncFolderGroup.paletteVersion,
+           !folderGroups.isEmpty {
+            let known = Set(folderGroups.map(\.id))
+            folderGroups += SyncFolderGroup.defaults.filter { !known.contains($0.id) && !SyncFolderGroup.firstPalette.contains($0.id) }
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -222,6 +233,7 @@ struct SyncConfiguration: Codable, Hashable, Sendable {
         try container.encode(pendingShareOperationErrors, forKey: .pendingShareOperationErrors)
         try container.encode(provisionalShareDevices, forKey: .provisionalShareDevices)
         try container.encode(folderGroups, forKey: .folderGroups)
+        try container.encode(folderGroupPalette, forKey: .folderGroupPalette)
     }
 }
 
@@ -386,8 +398,11 @@ private struct V1SyncConfiguration: Codable {
 }
 
 enum SyncPathValidator {
+    /// One form for one folder. Without the last step the same folder compares as
+    /// different when only one of the two URLs ends in a slash, which depends on
+    /// whether the folder existed when the URL was made.
     static func canonical(_ URL: URL) -> URL {
-        URL.standardizedFileURL.resolvingSymlinksInPath()
+        Foundation.URL(fileURLWithPath: URL.standardizedFileURL.resolvingSymlinksInPath().path, isDirectory: true)
     }
 
     static func validate(_ incomingURL: URL, against existingURLs: [URL]) throws {
@@ -597,6 +612,7 @@ enum SyncConfigurationError: LocalizedError {
     case unmanagedDestination
     case copySourceContainsDestination
     case selectiveProjectFolder
+    case syncNotRunning
 
     var errorDescription: String? {
         switch self {
@@ -614,6 +630,7 @@ enum SyncConfigurationError: LocalizedError {
         case .readWriteActivationRequiresConfirmation: "Enabling Read & Write requires an explicit destructive confirmation."
         case .copySourceContainsDestination: "Choose a folder inside Mississipeer's folder, or another folder, not the one that holds your shared folders."
         case .selectiveProjectFolder: "This folder only downloads what you choose, so it cannot also be a project folder on this Mac."
+        case .syncNotRunning: "Sync is not running yet. Try again in a moment."
         case .unmanagedDestination: "On iPhone and iPad, shared folders are kept in Mississipeer's own folder."
         }
     }

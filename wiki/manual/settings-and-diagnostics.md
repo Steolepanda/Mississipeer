@@ -10,11 +10,25 @@ engine explicitly.
 
 | Section | What it shows |
 | --- | --- |
+| Updates (macOS) | Version, automatic checks and automatic installation; see below |
 | Libraries | Indexed folders and their scan state |
 | Trusted Devices | Paired Macs, trust state, pause/forget, and **Pair a Trusted Device**. The sidebar **+ → Pair a Device** opens the same pairing sheet. |
 | Sync (macOS) | Sync engine state, **Keep syncing after Mississipeer quits**, Home Hub toggle, and, only when macOS is waiting for login-item approval, **Open Login Items Settings** |
 | Services | Published Syncthing version and service state |
 | Developer Diagnostics | Build channel, device identity state, peer transports, folder completion, conflicts, and **Copy Redacted Diagnostics** |
+
+### Updates (Mac)
+
+**Mississipeer → Check for Updates…** looks for a new version now. In Settings → Updates:
+
+- **Check for updates automatically** looks on GitHub once a day. It is on by default.
+- **Install updates automatically** downloads an update and installs it when you quit. It is off
+  by default, so you are asked first.
+
+Sync stops while the app restarts and then continues. macOS can ask again for access to folders
+or the network after an update, because the beta has no Apple developer signature. Beta 1 and
+beta 2 cannot update themselves: install the next beta by hand once. A copy built from Xcode has
+no updates and says so. On iPhone and iPad, updates come from TestFlight or the App Store.
 
 Sync always runs while Mississipeer is open
 ([DEC-0023](../decisions/DEC-0023-mac-sync-runs-while-app-is-open.md)). The

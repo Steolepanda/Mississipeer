@@ -1,4 +1,4 @@
-# Mississipeer 0.2.0-beta.2
+# Mississipeer 0.2.0-beta.3
 
 Mississipeer keeps folders in sync between your Macs, iPhone and iPad, peer to
 peer, with no server in the middle, and plays the music, films and pictures in
@@ -12,9 +12,9 @@ never touches a Syncthing you may already use.
 You need an Apple silicon Mac (M1 or later) with macOS 13 Ventura or later.
 Intel Macs are not supported.
 
-1. Download `Mississipeer-0.2.0-beta.2-mac.zip` from the
+1. Download `Mississipeer-0.2.0-beta.3-mac.zip` from the
    [Releases](https://github.com/Steolepanda/Mississipeer/releases) page, and check it if you like:
-   `shasum -a 256 -c Mississipeer-0.2.0-beta.2-mac.zip.sha256`
+   `shasum -a 256 -c Mississipeer-0.2.0-beta.3-mac.zip.sha256`
 2. Double-click the zip and move **Mississipeer** to **Applications**.
 3. Open it once. The beta is not signed by an Apple-registered developer, so
    macOS stops it the first time:
@@ -28,6 +28,11 @@ Intel Macs are not supported.
 Settings shows the build channel as *Local Test*: that is this unsigned beta.
 It runs its sync engine as a per-user launch agent instead of a signed login
 item, and keeps its device key in a private file instead of the Keychain.
+
+### Updates
+
+**Mississipeer → Check for Updates…** installs a newer beta, and Settings → Updates can do it
+automatically. Beta 1 and beta 2 do not have this yet: install the next one by hand.
 
 ### iPhone and iPad
 
@@ -45,6 +50,7 @@ git clone https://github.com/Steolepanda/PeerSyncKit.git
 cd Mississipeer/Mississipeer
 Scripts/bootstrap-syncthing.sh     # official Syncthing, signature checked
 Scripts/build-ffmpeg.sh            # LGPL FFmpeg from the official tarball
+Scripts/bootstrap-sparkle.sh       # Sparkle updater, hash checked
 open Mississipeer.xcodeproj
 ```
 
@@ -62,6 +68,7 @@ keeps its own licence:
   ships inside the app.
 - FFmpeg 9.1, LGPL 2.1 or later, built from the official release tarball by
   `Mississipeer/Scripts/build-ffmpeg.sh` as a separate dynamic framework.
+- Sparkle, MIT and other permissive licences, from the official release. They ship inside the app.
 
 ## Engineering notes
 

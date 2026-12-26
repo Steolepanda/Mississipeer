@@ -3,6 +3,9 @@ import SwiftUI
 @main
 struct MississipeerApp: App {
     @StateObject private var container = AppContainer()
+    #if os(macOS)
+    @StateObject private var updater = AppUpdater()
+    #endif
     #if os(iOS)
     /// Lets the full-screen video player turn the interface sideways.
     @UIApplicationDelegateAdaptor(MississipeerAppDelegate.self) private var appDelegate
@@ -17,6 +20,9 @@ struct MississipeerApp: App {
                 .environment(\.privateModeLock, container.privateMode)
                 .tint(AppTheme.accent)
                 .preferredColorScheme(appearance.colorScheme)
+                #if os(macOS)
+                .environmentObject(updater)
+                #endif
 
             if #available(iOS 17.0, macOS 14.0, *) {
                 content
@@ -32,6 +38,10 @@ struct MississipeerApp: App {
         #if os(macOS)
         .defaultSize(width: 1_180, height: 760)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…", action: updater.checkForUpdates)
+                    .disabled(!updater.canCheckForUpdates)
+            }
             CommandMenu("Playback") {
                 Button("Play / Pause") { container.playerViewModel.togglePlayback() }
                     .keyboardShortcut(.space, modifiers: [])

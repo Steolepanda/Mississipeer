@@ -71,6 +71,19 @@ Builds the iOS `SyncthingBridge.xcframework` with PeerSyncKit's pipeline, descri
 "Isolated embedded-engine harness" below, and copies it to
 `.build/ios-embedded-syncthing/output/`, where the app target links it.
 
+### `bootstrap-sparkle.sh`, `sign-sparkle.sh`
+
+The first fetches the pinned Sparkle, checks its SHA-256 and writes an arm64-only
+`Sparkle.xcframework` without XPC services, plus Sparkle's signing tools, to
+`.build/sparkle/output/`. The second signs the framework's two helper programs and then the
+framework; the app target's **Sign Sparkle** phase and `build-local-test-zip.sh` use it.
+
+### `make-update-feed.py`, `test-app-update.sh`
+
+The first writes and signs the beta feed for one package
+([DEC-0050](../decisions/DEC-0050-mac-app-updates.md)). The second proves the whole update, and
+that changed files are refused, with a throwaway app.
+
 ### `check-peersynckit.sh`
 
 The **Check PeerSyncKit** target runs before the app, the helper and the CLI, on every
@@ -182,6 +195,7 @@ complete that audit.
 | `MISSISSIPEER_REAL_TEST_DERIVED_DATA` | Real-test derived-data path |
 | `MISSISSIPEER_LOCAL_TEST_DERIVED_DATA` | Local Test derived-data path |
 | `MISSISSIPEER_LOCAL_TEST_ZIP` | Local Test ZIP output path |
+| `MISSISSIPEER_UPDATE_CHANNEL` | Replaces `BetaUpdates.plist` in a test package |
 | `MISSISSIPEER_AGENT_SYNC_DIRECTORY` | Private state root for Debug agent CLI only; ignored in Release |
 | `PHASE2_EVIDENCE_DIR` | Validation evidence directory |
 | `NOTARY_KEYCHAIN_PROFILE` | Notary profile (default `MississipeerNotary`) |

@@ -97,7 +97,7 @@ mock or unwired.
   document. Historical DJ set/course/family enum values remain decodable, but
   filenames no longer assign those categories (DEC-0017).
 
-Generated directories (`ProjectFolderRules.generatedNames`, such as `node_modules`) are
+Generated directories (`ProjectFolderRules.isGeneratedName`, such as `node_modules`) are
 not entered in any library
 ([DEC-0040](../decisions/DEC-0040-project-folders-and-agent-holds.md)).
 
@@ -119,6 +119,10 @@ not entered in any library
   `ManagedFolderRoot`; this makes a share-key join browsable without offering
   local-only ingestion. The initial scan runs when the binding is created, and
   later scans follow a `syncing` → `idle` event.
+- Every load reads the whole index, which takes seconds in a large library. On the Mac, several
+  folders added together load it once, publish once, and are scanned afterwards without making
+  the caller wait (DEC-0048). `loadedLibraries()` gives the libraries without a load; the sync
+  refresh uses it and loads only when the set of folders changed.
 - Concurrent adds of one root share a single in-progress add, so a join and the
   coordinator's library binding cannot create two libraries. `start()` removes
   duplicate rows for one root, keeping the one bound to the sync folder and moving

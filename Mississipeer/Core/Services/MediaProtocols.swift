@@ -8,6 +8,8 @@ protocol MediaGatewayProtocol: AnyObject {
 
 protocol MediaLibraryIndexing: AnyObject {
     func currentState() async -> MediaLibraryState
+    /// The libraries as last loaded, without reading every media item again.
+    func loadedLibraries() async -> [Library]
     func updates() async -> AsyncStream<MediaLibraryState>
     func start() async
     func addFolders(at URLs: [URL]) async
@@ -24,6 +26,7 @@ protocol MediaLibraryIndexing: AnyObject {
 }
 
 extension MediaLibraryIndexing {
+    func loadedLibraries() async -> [Library] { await currentState().libraries }
     func markOnlineOnly(libraryID: UUID, relativePaths: [String]) async {}
     func relocateLibrary(id: UUID, to rootURL: URL) async {}
 }

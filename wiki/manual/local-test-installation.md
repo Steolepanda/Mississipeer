@@ -56,6 +56,9 @@ evidence.
 
 ## Update or remove
 
+A package with an update feed replaces itself; see
+[Updates](settings-and-diagnostics.md#updates-mac). To do it by hand:
+
 Before replacing the app, turn off **Keep syncing after Mississipeer quits** and
 quit Mississipeer, so the old LaunchAgent and helper are stopped. A helper built
 before DEC-0023 does not take the supervisor lock. A newer helper waits while

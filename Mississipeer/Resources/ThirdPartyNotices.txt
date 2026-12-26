@@ -39,3 +39,11 @@ are part of this project, and linked with Mississipeer's own C shim
 (Vendor/FFmpeg/shim) into the separate dynamic library
 MississipeerFFmpeg.framework, which can be replaced with a rebuilt one. The
 complete LGPL-2.1 text is bundled as LGPL-2.1.txt.
+
+Sparkle 2.11.1 (Mac app only)
+Copyright Andy Matuschak and the Sparkle contributors.
+License: MIT, with further permissive licenses for bundled parts
+Project: https://sparkle-project.org/
+
+Mississipeer uses the official Sparkle release to update the Mac app, reduced to its arm64
+code and without its XPC services. The complete text is bundled as Sparkle-LICENSE.txt.

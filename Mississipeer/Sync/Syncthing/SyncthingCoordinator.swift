@@ -44,6 +44,12 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
     var isAnnouncingColors = false
     var needsColorAnnouncement = false
     let finderTagMirror: FinderTagMirrorQueue
+    /// While folders are being added together, a refresh leaves media alone.
+    var folderBatchesInProgress = 0
+    #if os(macOS)
+    /// Saves new commits of project folders while the app runs (DEC-0049).
+    var gitHistoryTask: Task<Void, Never>?
+    #endif
 
     /// Conflict counts, recounted in the background (DEC-0044).
     var conflictCounts = SyncFolderConflictCounts()
@@ -52,6 +58,7 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
     var downloadProgressCursor = 0
     var latestDownloadProgress: [String: [String: FileTransferProgress]] = [:]
     var lastDownloadProgressEventAt: Date?
+    private let appBuildRecord: AppBuildRecord
 
     init(
         configurationStore: SyncConfigurationStore,
@@ -60,8 +67,10 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
         indexer: any MediaLibraryIndexing,
         manifestRepository: SignedManifestRepository = SignedManifestRepository(),
         session: URLSession = .shared,
-        rescansLibrariesAfterSync: Bool = SyncthingLibraryRescanTrigger.isPlatformDefault
+        rescansLibrariesAfterSync: Bool = SyncthingLibraryRescanTrigger.isPlatformDefault,
+        appBuildRecord: AppBuildRecord = AppBuildRecord()
     ) {
+        self.appBuildRecord = appBuildRecord
         self.rescansLibrariesAfterSync = rescansLibrariesAfterSync
         self.configurationStore = configurationStore
         self.identityStore = identityStore
@@ -80,6 +89,9 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
     deinit {
         eventSource.cancel()
         enrollmentTask?.cancel()
+        #if os(macOS)
+        gitHistoryTask?.cancel()
+        #endif
     }
 
     func status() async -> SyncStatus {
@@ -203,11 +215,40 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
             // enabled.
             try? await ensureControlFolder()
         }
+        #if os(macOS)
+        await restartBackgroundHelperAfterAppUpdate()
+        #endif
         await refresh()
         didBootstrap = true
         await startEventSourceIfNeeded(expectedGeneration: generation)
+        #if os(macOS)
+        startSavingGitHistory()
+        #endif
         bootstrapTask = nil
     }
+
+    #if os(macOS)
+    /// The helper that syncs after the app quits keeps running from the replaced app after an
+    /// update. Registering it again starts the new one (DEC-0050).
+    private func restartBackgroundHelperAfterAppUpdate() async {
+        guard appBuildRecord.buildChanged else {
+            appBuildRecord.save()
+            return
+        }
+        if let configuration = try? await configurationStore.load(),
+           configuration.preferences.backgroundSyncEnabled,
+           await !serviceManager.backgroundRegistrationRequiresApproval() {
+            do {
+                try await serviceManager.setEnabled(false)
+                try await serviceManager.setEnabled(true)
+            } catch {
+                // Not saved, so the next launch tries again. This app's own helper syncs meanwhile.
+                return
+            }
+        }
+        appBuildRecord.save()
+    }
+    #endif
 
     private func startEventSourceIfNeeded(expectedGeneration: UInt64) async {
         guard !eventSource.isStarted, expectedGeneration == eventSource.generation else { return }

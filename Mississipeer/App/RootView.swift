@@ -12,11 +12,14 @@ import UniformTypeIdentifiers
 /// presenting its flow.
 enum SyncAddAction: Identifiable, Equatable {
     case addFolder(URL?)
+    /// Folders dropped on the window (DEC-0048).
+    case addFolders([URL])
     case enterKey(String)
 
     var id: String {
         switch self {
         case .addFolder(let URL): "add-folder:\(URL?.absoluteString ?? "picker")"
+        case .addFolders(let URLs): "add-folders:\(URLs.map(\.absoluteString).joined(separator: ","))"
         case .enterKey(let text): "enter-key:\(text)"
         }
     }
@@ -84,7 +87,7 @@ struct RootView: View {
                     .stroke(AppTheme.accent, style: StrokeStyle(lineWidth: 4, dash: [10]))
                     .padding(12)
                     .overlay {
-                        Label("Drop a folder to sync it", systemImage: "folder.badge.plus")
+                        Label("Drop folders to sync them", systemImage: "folder.badge.plus")
                             .font(.title2.bold())
                             .padding(18)
                             .background(.regularMaterial, in: Capsule())
@@ -290,32 +293,15 @@ struct RootView: View {
 
     #if os(macOS)
     private func handleFolderDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard providers.count == 1 else {
-            dropError = "Drop exactly one folder at a time. Nothing was shared."
-            return true
-        }
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
-            return false
-        }
-        provider.loadObject(ofClass: NSURL.self) { object, error in
-            Task { @MainActor in
-                if error != nil { dropError = "The dropped folder could not be opened."; return }
-                guard let nsurl = object as? NSURL, let path = nsurl.path else {
-                    dropError = "The dropped item was not a folder."
-                    return
-                }
-                let URL = Foundation.URL(fileURLWithPath: path)
-                let isFolder = await Task.detached(priority: .userInitiated) {
-                    var isDirectory: ObjCBool = false
-                    return FileManager.default.fileExists(atPath: URL.path, isDirectory: &isDirectory) && isDirectory.boolValue
-                }.value
-                guard isFolder else {
-                    dropError = "Drop one folder at a time."
-                    return
-                }
-                selectedSection = .folders
-                syncAddAction = .addFolder(URL)
+        guard FolderDrop.hasFiles(providers) else { return false }
+        Task { @MainActor in
+            let folders = await FolderDrop.folders(from: providers)
+            guard !folders.isEmpty else {
+                dropError = "Only folders can be synced. Drop a folder instead."
+                return
             }
+            selectedSection = .folders
+            syncAddAction = .addFolders(folders)
         }
         return true
     }

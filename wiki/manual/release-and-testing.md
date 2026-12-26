@@ -67,6 +67,21 @@ about a minute:
 Mississipeer/Scripts/build-ffmpeg.sh
 ```
 
+**Sparkle prerequisite (Mac).** The Mac app embeds
+`.build/sparkle/output/Sparkle.xcframework` (DEC-0050), which is gitignored. On a fresh checkout,
+run this once; it takes a few seconds:
+
+```sh
+Mississipeer/Scripts/bootstrap-sparkle.sh
+```
+
+**App update gate (Mac).** After a change to the updater, the packaging or the feed, run this. It
+updates a throwaway app through a local feed in under a minute and never opens Mississipeer:
+
+```sh
+Mississipeer/Scripts/test-app-update.sh
+```
+
 **iOS build prerequisite.** The app target links
 `.build/ios-embedded-syncthing/output/SyncthingBridge.xcframework`, which is
 gitignored. On a fresh checkout, build it once from the repository root before
@@ -136,6 +151,11 @@ v2.1.2 engines:
 # From the repository root; no owner state or standalone daemon is touched.
 python3 Mississipeer/Scripts/test-agent-cli.py
 ```
+
+`python3 Mississipeer/Scripts/test-existing-copy.py` starts two of the same disposable engines
+with copies of one folder, Send Only to Receive Only and Two-Way. It checks that matching files
+are not sent again, that both versions of a differing file are kept, that no file is removed,
+and that skipped items stay apart (DEC-0048).
 
 The script requires the official pinned vendored binary. Debug CLI builds alone
 accept `MISSISSIPEER_AGENT_SYNC_DIRECTORY` for isolated test roots. Release

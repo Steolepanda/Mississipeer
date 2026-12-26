@@ -123,7 +123,7 @@ final class SyncViewModel: ObservableObject {
 
     private static func canonical(_ URL: URL) -> URL {
         if let cached = canonicalCache.object(forKey: URL as NSURL) { return cached as URL }
-        let resolved = URL.standardizedFileURL.resolvingSymlinksInPath()
+        let resolved = SyncPathValidator.canonical(URL)
         canonicalCache.setObject(resolved as NSURL, forKey: URL as NSURL)
         return resolved
     }
@@ -151,6 +151,44 @@ final class SyncViewModel: ObservableObject {
 
     func addFolder(_ URL: URL) async {
         await perform { try await controller.addFolder(at: URL, mode: .sendOnly) }
+    }
+
+    /// Adds several folders, making their color group first (DEC-0048).
+    func addFolders(_ additions: [FolderAddition], newGroup: SyncFolderGroup?) async {
+        if let newGroup {
+            await perform { try await controller.setFolderGroups(snapshot.folderGroups + [newGroup]) }
+            guard errorMessage == nil else { return }
+        }
+        isWorking = true
+        let failures = await controller.addFolders(additions)
+        snapshot = await engine.snapshot()
+        isWorking = false
+        errorMessage = FolderBatchFailure.summary(failures, of: additions.count)
+    }
+
+    func accept(_ acceptances: [FolderAcceptance]) async {
+        isWorking = true
+        let failures = await controller.acceptFolders(acceptances)
+        snapshot = await engine.snapshot()
+        isWorking = false
+        errorMessage = FolderBatchFailure.summary(failures, of: acceptances.count)
+    }
+
+    func gitHistory(of folder: SyncFolder) async -> [GitHistoryStatus] { await controller.gitHistory(folderID: folder.id) }
+
+    /// Nil when it worked, otherwise what to tell the owner.
+    func saveGitHistory(of folder: SyncFolder) async -> String? {
+        do { try await controller.saveGitHistory(folderID: folder.id) } catch {
+            return (error as? GitHistoryError)?.errorDescription ?? "The Git history could not be saved."
+        }
+        return nil
+    }
+
+    func restoreGitHistory(_ repository: String, in folder: SyncFolder) async -> String? {
+        do { try await controller.restoreGitHistory(folderID: folder.id, repository: repository) } catch {
+            return (error as? GitHistoryError)?.errorDescription ?? "The Git history could not be restored."
+        }
+        return nil
     }
 
     func accept(_ folder: PendingFolder, at URL: URL, mode: SyncFolderMode = .receiveOnly) async {

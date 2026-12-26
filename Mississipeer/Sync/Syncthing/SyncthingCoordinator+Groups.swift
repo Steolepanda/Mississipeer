@@ -38,7 +38,7 @@ extension SyncthingCoordinator {
         await showGroups(from: saved)
     }
 
-    private static func assign(_ groupID: UUID?, to record: inout ManagedSyncFolderRecord) {
+    static func assign(_ groupID: UUID?, to record: inout ManagedSyncFolderRecord) {
         guard record.groupID != groupID else { return }
         record.groupID = groupID
         record.groupChangedAt = FolderColorAnnouncement.stamp(after: record.groupChangedAt)

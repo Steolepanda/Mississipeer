@@ -137,8 +137,9 @@ actor AVFoundationMediaScanner {
         var candidates: [Candidate] = []
         while let URL = enumerator.nextObject() as? URL {
             // Package and build caches hold thousands of images that are not media (DEC-0040).
-            if ProjectFolderRules.generatedNames.contains(URL.lastPathComponent) {
-                enumerator.skipDescendants()
+            if ProjectFolderRules.isGeneratedName(URL.lastPathComponent) {
+                // On a file this would skip the rest of its parent.
+                if (try? URL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { enumerator.skipDescendants() }
                 continue
             }
             guard let values = try? URL.resourceValues(forKeys: Set(keys)),

@@ -181,6 +181,10 @@ unconditionally enabled. Treat it as an unimplemented preference.
 
 ## Known limits
 
+- After an app update the login-item helper still runs from the replaced bundle. The first launch
+  of a different `CFBundleVersion` registers it again, once
+  ([DEC-0050](../decisions/DEC-0050-mac-app-updates.md)). An update installed while quitting
+  leaves the old helper running until the app is opened.
 - The helper's only argument is `--app-session-parent <pid>`
   (`SyncAgentSession` in PeerSyncKit). Beyond that, its interface is its bundle
   identity, signals, files, and child processes.
@@ -208,6 +212,7 @@ unconditionally enabled. Treat it as an unimplemented preference.
   (needs the pinned daemon; run via `Scripts/test-real-syncthing.sh`)
 - `Phase2SyncTests.testTwoDaemonShareBootstrapPublishesProofBearingPendingFolder`
 - `Phase2SyncTests.testSyncthingVersionParsingIsExact`
+- `AppUpdateTests` (helper restart after an app update)
 - `USBCableBridgeTests` (usbmux codec, cable-priority planner, TLS probe parsing/keys/records, device-ID derivation, labels, forwarder against a fake usbmuxd)
 
 ## Related

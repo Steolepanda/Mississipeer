@@ -8,6 +8,9 @@ private enum FolderImportRequest {
     case addFolder
     case joinShare(ShareInvite)
     case acceptPendingFolder(PendingFolder)
+    case acceptAll([PendingFolder])
+
+    var allowsSeveral: Bool { if case .addFolder = self { true } else { false } }
 }
 
 private enum SyncFolderFilter: String, CaseIterable, Identifiable {
@@ -45,6 +48,9 @@ struct MacSyncFoldersView: View {
     @State private var groupFilter: SyncFolderGroupFilter = .all
     @State private var isEditingGroups = false
     @State private var dropTargetSection: String?
+    @State private var foldersToAdd: FolderImportRequestItem?
+    @State private var foldersToAccept: FolderAcceptRequest?
+    @State private var joinWithExistingFiles: (invite: ShareInvite, url: URL)?
     @AppStorage(CollapsedFolderGroups.groupingKey) private var isGrouped = true
     @AppStorage(CollapsedFolderGroups.storageKey) private var collapsedGroups = CollapsedFolderGroups()
     @Environment(\.privateModeLock) private var privateModeLock
@@ -102,8 +108,41 @@ struct MacSyncFoldersView: View {
                 Text(downloadEverythingMessage(folder))
             }
         }
-        .fileImporter(isPresented: $isImportingFolder, allowedContentTypes: [.folder]) { result in
+        .fileImporter(
+            isPresented: $isImportingFolder, allowedContentTypes: [.folder],
+            allowsMultipleSelection: folderImportRequest?.allowsSeveral ?? false
+        ) { result in
             handleFolderImport(result)
+        }
+        .sheet(item: $foldersToAdd) { request in
+            FolderImportView(
+                request: request,
+                synced: syncedURLs,
+                groups: viewModel.snapshot.folderGroups,
+                devices: viewModel.snapshot.devices,
+                onAdd: { await viewModel.addFolders($0, newGroup: $1) },
+                onClose: { foldersToAdd = nil }
+            )
+        }
+        .sheet(item: $foldersToAccept) { request in
+            FolderAcceptView(
+                request: request,
+                synced: syncedURLs,
+                onAccept: { await viewModel.accept($0) },
+                onClose: { foldersToAccept = nil }
+            )
+        }
+        .confirmationDialog("Use the files already in this folder?", isPresented: Binding(
+            get: { joinWithExistingFiles != nil }, set: { if !$0 { joinWithExistingFiles = nil } }
+        ), titleVisibility: .visible) {
+            Button("Use Existing Files") {
+                guard let join = joinWithExistingFiles else { return }
+                joinWithExistingFiles = nil
+                Task { await joinShare(join.invite, at: join.url, usingExistingFiles: true) }
+            }
+            Button("Cancel", role: .cancel) { joinWithExistingFiles = nil }
+        } message: {
+            if let join = joinWithExistingFiles { Text(existingFilesMessage(join.invite, at: join.url)) }
         }
         .alert("Two-way sync can modify files", isPresented: Binding(
             get: { modeChange != nil }, set: { if !$0 { modeChange = nil } }
@@ -175,6 +214,9 @@ struct MacSyncFoldersView: View {
         .sheet(item: $projectFolder) { folder in
             ProjectFolderView(
                 folder: folder,
+                loadHistory: { await viewModel.gitHistory(of: folder) },
+                onSaveHistory: { await viewModel.saveGitHistory(of: folder) },
+                onRestoreHistory: { await viewModel.restoreGitHistory($0, in: folder) },
                 onSave: { await viewModel.setProject($0, for: folder) },
                 onClose: { projectFolder = nil }
             )
@@ -348,7 +390,14 @@ struct MacSyncFoldersView: View {
         if !viewModel.snapshot.pendingFolders.isEmpty || !viewModel.snapshot.pendingShareOperations.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if !viewModel.snapshot.pendingFolders.isEmpty {
-                    Text("Requests to Review").font(.headline)
+                    HStack {
+                        Text("Requests to Review").font(.headline)
+                        Spacer()
+                        if viewModel.snapshot.pendingFolders.count > 1 {
+                            Button("Accept All…") { presentFolderImporter(for: .acceptAll(viewModel.snapshot.pendingFolders)) }
+                                .help("Choose one place for all of them. Copies that are already there are used.")
+                        }
+                    }
                     ForEach(viewModel.snapshot.pendingFolders) { folder in
                         HStack(spacing: 12) {
                             Image(systemName: "folder.badge.questionmark").foregroundStyle(.orange)
@@ -398,6 +447,8 @@ struct MacSyncFoldersView: View {
         case .addFolder(let URL):
             if let URL { Task { await addLibrary(at: URL) } }
             else { presentFolderImporter(for: .addFolder) }
+        case .addFolders(let URLs):
+            Task { await addLibraries(at: URLs) }
         case .enterKey(let text):
             shareKeyText = text
             isShowingShareKey = true
@@ -409,36 +460,73 @@ struct MacSyncFoldersView: View {
         isImportingFolder = true
     }
 
-    private func handleFolderImport(_ result: Result<URL, Error>) {
+    private func handleFolderImport(_ result: Result<[URL], Error>) {
         guard let request = folderImportRequest else { return }
         folderImportRequest = nil
-
-        switch (request, result) {
-        case let (.addFolder, .success(URL)):
-            Task { await addLibrary(at: URL) }
-        case let (.joinShare(invite), .success(URL)):
-            Task {
-                do {
-                    shareToShow = try await controller.joinShare(invite, at: URL)
-                    await viewModel.load()
-                } catch is BackgroundSyncServiceError {
-                    // joinShare has already persisted the queued operation.
-                    // End this transient key/destination flow instead of
-                    // presenting the key as if validation had failed.
-                    isShowingShareKey = false
-                    shareKeyText = ""
-                    await viewModel.load()
-                    viewModel.errorMessage = "This shared folder was queued. It will be added automatically once sync has started."
-                } catch {
-                    viewModel.errorMessage = error.localizedDescription
-                    isShowingShareKey = true
-                }
-            }
-        case let (.acceptPendingFolder(folder), .success(URL)):
-            Task { await viewModel.accept(folder, at: URL, mode: .receiveOnly) }
-        case (_, .failure(let importError)):
+        let URLs: [URL]
+        switch result {
+        case let .success(chosen): URLs = chosen
+        case let .failure(importError):
             viewModel.errorMessage = importError.localizedDescription
+            return
         }
+        guard let URL = URLs.first else { return }
+
+        switch request {
+        case .addFolder:
+            Task { await addLibraries(at: URLs) }
+        case let .joinShare(invite):
+            Task { await joinShare(invite, at: URL) }
+        case let .acceptPendingFolder(folder):
+            Task { await viewModel.accept(folder, at: URL, mode: .receiveOnly) }
+        case let .acceptAll(folders):
+            foldersToAccept = FolderAcceptRequest(folders: folders, parent: URL)
+        }
+    }
+
+    private func joinShare(_ invite: ShareInvite, at URL: URL, usingExistingFiles: Bool = false) async {
+        do {
+            shareToShow = try await controller.joinShare(invite, at: URL, usingExistingFiles: usingExistingFiles)
+            await viewModel.load()
+        } catch SyncConfigurationError.destinationNotEmpty {
+            joinWithExistingFiles = (invite, URL)
+        } catch is BackgroundSyncServiceError {
+            // joinShare has already persisted the queued operation.
+            // End this transient key/destination flow instead of
+            // presenting the key as if validation had failed.
+            isShowingShareKey = false
+            shareKeyText = ""
+            await viewModel.load()
+            viewModel.errorMessage = "This shared folder was queued. It will be added automatically once sync has started."
+        } catch {
+            viewModel.errorMessage = error.localizedDescription
+            isShowingShareKey = true
+        }
+    }
+
+    private func existingFilesMessage(_ invite: ShareInvite, at URL: URL) -> String {
+        var text = "\(URL.lastPathComponent) already has files. Choose this only if they are a copy of \(invite.folderName), for example from Resilio Sync. Matching files are not downloaded again, and if a file differs, both versions are kept. The whole folder syncs."
+        if invite.permission == .readWrite { text += " Files that are only on this Mac are sent to the other devices." }
+        return text
+    }
+
+    private var syncedURLs: [URL] { viewModel.snapshot.folders.compactMap(\.localURL) }
+
+    /// One ordinary folder is added at once. Several, or a place that holds
+    /// projects, are shown first.
+    private func addLibraries(at URLs: [URL], groupID: UUID? = nil) async {
+        let synced = syncedURLs
+        if URLs.count == 1, groupID == nil {
+            let isPlain = await Task.detached(priority: .userInitiated) {
+                FolderImportScan.candidate(URLs[0], synced: synced).inner.isEmpty
+            }.value
+            if isPlain {
+                await addLibrary(at: URLs[0])
+                return
+            }
+        }
+        guard !URLs.isEmpty else { return }
+        foldersToAdd = FolderImportRequestItem(urls: URLs, groupID: groupID)
     }
 
     @ViewBuilder private var folderSection: some View {
@@ -446,7 +534,7 @@ struct MacSyncFoldersView: View {
             VStack(spacing: 12) {
                 Image(systemName: "folder.badge.plus").font(.system(size: 40)).foregroundStyle(.secondary)
                 Text("Add your first folder").font(.title2.bold())
-                Text("Sync a folder from this Mac, or enter a key someone shared with you. Its media appears in Media.")
+                Text("Drop one or more folders here, or enter a key someone shared with you. Their media appears in Media.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack {
                     Button("Add a Folder") { presentFolderImporter(for: .addFolder) }.buttonStyle(.borderedProminent)
@@ -505,16 +593,35 @@ struct MacSyncFoldersView: View {
             Divider()
             if !isCollapsed { folderRows(section.rows) }
         }
-        .dropDestination(for: String.self) { items, _ in
-            let dropped = items.compactMap(UUID.init(uuidString:)).compactMap { id in
-                viewModel.snapshot.folders.first { $0.id == id }
+        .onDrop(of: [.fileURL, .utf8PlainText], isTargeted: Binding(
+            get: { dropTargetSection == section.id },
+            set: { targeted in
+                if targeted { dropTargetSection = section.id }
+                else if dropTargetSection == section.id { dropTargetSection = nil }
             }
-            guard !dropped.isEmpty else { return false }
-            Task { for folder in dropped { await viewModel.setGroup(section.group?.id, for: folder) } }
+        )) { providers in
+            drop(providers, on: section.group?.id)
             return true
-        } isTargeted: { targeted in
-            if targeted { dropTargetSection = section.id }
-            else if dropTargetSection == section.id { dropTargetSection = nil }
+        }
+    }
+
+    /// Rows of this list move to the group; folders from Finder are added to it.
+    private func drop(_ providers: [NSItemProvider], on groupID: UUID?) {
+        Task { @MainActor in
+            if FolderDrop.hasFiles(providers) {
+                let folders = await FolderDrop.folders(from: providers)
+                if folders.isEmpty { viewModel.errorMessage = "Only folders can be synced. Drop a folder instead." }
+                await addLibraries(at: folders, groupID: groupID)
+                return
+            }
+            for provider in providers {
+                let text: String? = await withCheckedContinuation { continuation in
+                    _ = provider.loadObject(ofClass: String.self) { text, _ in continuation.resume(returning: text) }
+                }
+                guard let id = text.flatMap(UUID.init(uuidString:)),
+                      let folder = viewModel.snapshot.folders.first(where: { $0.id == id }) else { continue }
+                await viewModel.setGroup(groupID, for: folder)
+            }
         }
     }
 
@@ -888,7 +995,7 @@ struct MacSyncFoldersView: View {
     }
 
     private func canonical(_ URL: URL) -> URL {
-        URL.standardizedFileURL.resolvingSymlinksInPath()
+        SyncPathValidator.canonical(URL)
     }
 
     private func downloadEverythingMessage(_ folder: SyncFolder) -> String {

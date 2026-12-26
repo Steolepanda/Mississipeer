@@ -18,10 +18,15 @@ owner of a share can rotate its keys; a recipient cannot.
 ## Adding and accepting folders
 
 - **Add a Folder** (macOS): click the large **+** at the top of the sidebar
-  (or press Command-O), or drop one folder on the window, then choose a folder.
+  (or press Command-O), then choose a folder, or drop one on the window.
   It is registered as Send Only before indexing, including while the sync
   engine is still starting. Create a share key or choose a paired device separately;
   adding never gives peers automatic access.
+- **Add several folders** (macOS): drop them together, or select several in the picker. In
+  **Add Folders**, untick what you do not want, choose one **color group** for all of them (a
+  new one or one you have), the direction, and which paired devices to share them with. Drop
+  them on a color heading to choose that group. If you drop a folder that only holds
+  projects, each project is listed on its own; **Keep as One Folder** changes that.
 - **Enter a Key or Link** in the same **+** panel joins a folder someone shared.
   **Pair a Device** opens pairing in Settings.
 - Folders is one Resilio-style table with **All**, **Syncing**, **Needs
@@ -45,7 +50,12 @@ owner of a share can rotate its keys; a recipient cannot.
   location, mode, counts, conflicts, and sharing actions.
 - **Offered folders** (from a paired Mac) appear as pending. Accepting one
   requires a destination and starts it as Receive Only. Rejecting leaves nothing
-  behind.
+  behind. **Accept All…** adds all of them into one place you choose.
+- **If the files are already on this Mac**, for example from Resilio Sync, choose the folder
+  that holds them. **Accept All…** finds copies by name; after a share key, choose **Use
+  Existing Files**. Matching files are not downloaded again. If a file differs, both versions
+  are kept, one of them with `sync-conflict` in its name. Stop the other sync app first, once
+  both Macs match, so two apps never sync the same folder.
 - A folder can be paused and resumed. Pausing is stored and survives mode
   changes, shares, and enrollment passes — the app will not silently un-pause it.
 - **Pause All** in the Folders status bar pauses every folder on this Mac, one
@@ -71,17 +81,28 @@ owner of a share can rotate its keys; a recipient cannot.
 When you add a folder that holds code, the Mac treats it as a **project folder**:
 
 - Git data (`.git`), `node_modules`, `.build`, `DerivedData`, `.next`, `.venv`,
-  `__pycache__`, `xcuserdata` and `.claude/worktrees` are not synced.
+  `__pycache__`, `xcuserdata`, `.claude/worktrees`, other tool caches and `.DS_Store` are
+  not synced. Hold the pointer over **Always skipped** in Project Settings for the full list.
 - Changes are sent once the folder has been quiet for 2 minutes. Use **Rescan** to send
   them at once.
 
 Choose **Project Settings…** in the folder's menu to turn this on or off, to sync Git
 data, or to skip more. The list suggests output folders, test results and entries from
-your `.gitignore`; nothing in it is skipped until you turn it on.
+your `.gitignore` files, largest first, and says when one holds a Git repository, app
+archives, or audio or video. Nothing in it is skipped until you turn it on, except that **Add
+Folders** offers to skip plain build output for you.
 
 Add each project as its own folder. Pausing, and an agent's hold, always cover the whole
-folder. Other devices get your files without the Git history, so clone the repository
-there if you need it. Folders you added before this version stay as they were.
+folder. Folders you added before this version stay as they were.
+
+**Git history.** For a project you add on this Mac, Mississipeer saves a copy of its commits,
+branches and tags in the folder, so your other devices have it too. It looks for new commits
+every 15 minutes while it is open; **Save Now** in Project Settings does it at once. On another
+Mac, **Restore** there brings the Git data back and leaves your files as they are. Not in the
+copy: changes you have not committed, all but the newest stash, and Git LFS files. Add remotes
+again yourself. The copy, in the hidden `.mississipeer-git` folder, is about as large as the
+Git data, and anyone you share the folder with can read it. Turn it off with **Save Git history
+in this folder**.
 
 Mississipeer keeps these rules in a `.stignore` file in the folder. Your own lines in it
 are kept. Skipping something that already synced leaves the copies on your other devices.
@@ -303,12 +324,14 @@ Put folders in color groups to keep a long list in order, much as in Transmissio
   and iPad. The folder's icon takes the color. **No Group** takes it out again.
 - **Headings:** once a folder has a group, the list is headed by group, with **No Group**
   last. Click or tap a heading to fold it. On the Mac you can also drag a folder onto
-  another heading, or onto the folders under it.
+  another heading, or onto the folders under it. Folders dropped there from Finder are added
+  to that group.
 - **Show one group:** use **All Groups** at the top right of the Mac's list, or the filter
   button in the top bar on iPhone and iPad. The same menu turns **Group by Color** off for
   one alphabetical list.
 - **Edit Groups…**, in either menu, renames, recolors, reorders, adds and removes groups.
-  Removing a group keeps its folders; they move to No Group.
+  Removing a group keeps its folders; they move to No Group. There are 16 ready-made colors,
+  and a group can have any other color.
 
 A folder has the same color on every device it is shared with. Change it on any of them and
 the others follow the next time they are connected to the device that shares the folder,

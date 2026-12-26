@@ -15,8 +15,9 @@ final class FolderGroupTests: XCTestCase {
     func testOlderConfigurationGetsDefaultGroupsAndNoAssignments() throws {
         let json = #"{"version":2,"folders":[{"id":"\#(UUID().uuidString)","syncthingFolderID":"f","name":"Music","mode":"sendOnly"}]}"#
         let configuration = try JSONDecoder().decode(SyncConfiguration.self, from: Data(json.utf8))
-        XCTAssertEqual(configuration.folderGroups.map(\.name), ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"])
-        XCTAssertEqual(Set(configuration.folderGroups.map(\.id)).count, 7)
+        XCTAssertEqual(configuration.folderGroups, SyncFolderGroup.defaults)
+        XCTAssertEqual(configuration.folderGroups.prefix(7).map(\.name), ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"])
+        XCTAssertEqual(Set(configuration.folderGroups.map(\.id)).count, SyncFolderGroup.defaults.count)
         XCTAssertNil(configuration.folders.first?.groupID)
     }
 
@@ -164,7 +165,7 @@ final class FolderGroupTests: XCTestCase {
         XCTAssertTrue(configuration.merge(received, from: "PEER"))
         XCTAssertEqual(configuration.folders[0].groupID, red.id)
         XCTAssertEqual(configuration.folderGroups[0].name, "Films été")
-        XCTAssertEqual(configuration.folderGroups.count, 7)
+        XCTAssertEqual(configuration.folderGroups.count, SyncFolderGroup.defaults.count)
         XCTAssertFalse(configuration.merge(received, from: "PEER"), "The same news twice changes nothing")
     }
 

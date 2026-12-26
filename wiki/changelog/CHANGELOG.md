@@ -6,6 +6,45 @@ All notable changes to Mississipeer. Detailed verification history lives in
 The format follows Keep a Changelog; the project is pre-1.0 and phases are named
 explicitly rather than by semantic version.
 
+## Unreleased — Mac app updates (2026-12-26)
+
+- **New (Mac):** **Mississipeer → Check for Updates…**, and **Updates** in Settings: the version,
+  automatic checks and automatic installation. The downloaded beta updates itself from a signed
+  feed; copies built from Xcode say that they do not
+  ([DEC-0050](../decisions/DEC-0050-mac-app-updates.md)).
+- **Changed (Mac):** after an update, the helper that syncs without the app is restarted once.
+- Verified with a whole update of a test app (evidence).
+  Not live yet: beta 3 and the first feed are not published.
+- **Changed:** build number 3, for v0.2.0-beta.3
+  ([release notes](../../docs/release-notes/0.2.0-beta.3.md)).
+
+## Unreleased — Several folders at once, Git history, more colors (2026-12-25)
+
+- **New (Mac):** drop or choose several folders and add them as one color group, with one
+  direction and the paired devices to share with. A folder of projects is split into its
+  projects ([DEC-0048](../decisions/DEC-0048-several-folders-at-once.md)).
+- **New (Mac):** **Accept All…** for offered folders, and **Use Existing Files** for a share
+  key. A copy that is already there is not downloaded again. Accepted projects now get the
+  skip rules too.
+- **New (Mac):** project folders carry a copy of their Git history, with **Save Now** and
+  **Restore** in Project Settings ([DEC-0049](../decisions/DEC-0049-git-history-copies.md)).
+- **Changed:** more caches are skipped in projects; suggestions show sizes and warnings and
+  read nested `.gitignore` files. Nine more group colors, on every platform.
+- **Fixed:** a folder whose saved address had no slash at the end could not be held, paused or
+  checked by an agent. This also fixes the 21 `AgentSyncTests` failures on macOS 27.3.
+- **Changed:** a sync refresh no longer reads the whole media index each time, which took
+  seconds in a large library.
+- Verified with unit tests, real Git, two real engines on one Mac and the installed Mac app
+  (evidence). Not yet tried
+  between two Macs.
+
+## Unreleased — Encryption declaration (2026-12-23)
+
+- **Changed (build metadata only):** the app's Info.plist declares non-exempt encryption,
+  because the iOS app contains Syncthing's TLS and will be offered in France. The French
+  declaration and Apple's compliance code are still pending; see
+  [`RELEASE-RUNBOOK.md`](../../RELEASE-RUNBOOK.md#app-store-connect-encryption-answers).
+
 ## Unreleased — No master device (2026-12-22)
 
 - **New (Mac, iPhone, iPad):** devices that joined the same folder sync with each other
@@ -15,6 +54,9 @@ explicitly rather than by semantic version.
   evidence). Tested with three real
   engines on one Mac. On the owner's devices the MacBook Air connected directly to the iPhone
   and iPad; a transfer with the source off is not yet tried there.
+- **Published:** v0.2.0-beta.2 (build 2), source and unsigned Mac package, as a GitHub
+  pre-release. The iOS build 2 was uploaded to App Store Connect for TestFlight on
+  2026-12-23, after its App ID and app record were created.
 
 ## Unreleased — Folder peer list (2026-12-19)
 

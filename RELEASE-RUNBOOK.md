@@ -177,6 +177,22 @@ package embeds the current source, and an older ZIP tests code that no longer
 exists. It enables a per-user LaunchAgent instead of `SMAppService`, and
 diagnostics label it **Local Test · not for release**.
 
+## App Store Connect encryption answers
+
+The iOS app contains Syncthing's own standard TLS, not only Apple's, and the owner chose to
+distribute in France (2026-12-23). `ShareInfo.plist` therefore sets
+`ITSAppUsesNonExemptEncryption` to `YES`.
+
+1. File the declaration with ANSSI:
+   <https://demarche.numerique.gouv.fr/commencer/declaration-relative-a-un-moyen-de-cryptologie>.
+2. In App Store Connect choose **Standard encryption algorithms instead of, or in addition
+   to…**, answer Yes to France, and upload the French document.
+3. After Apple approves it, add the code it gives as `ITSEncryptionExportComplianceCode`
+   in `ShareInfo.plist` and raise `CURRENT_PROJECT_VERSION` before the next upload.
+
+Until step 3 is done, builds can still ask for export compliance. Never answer "None of the
+algorithms". US export rules are separate and have not been reviewed.
+
 ## Public beta on GitHub
 
 [DEC-0046](wiki/decisions/DEC-0046-public-beta-on-github.md). Run from the repository root
@@ -188,6 +204,10 @@ scripts/export-public --out "$OUT" --owner Steolepanda \
   --author "Steolepanda <306712607+Steolepanda@users.noreply.github.com>" \
   --version 0.2.0-beta.1
 ```
+
+Raise `CURRENT_PROJECT_VERSION` first. Build outside the home folder. In a new, deeply nested
+folder the first run of the two setup scripts can stop at the key import; run them again. The
+signature checks still have to pass.
 
 It stops, committing nothing, if any of the owner's identifiers is left in a file, a file
 name or PNG metadata. When it passes, build the beta from the public copy so no private path
@@ -205,6 +225,34 @@ plus `codesign -dvv`, which must say `Signature=adhoc` and show no team), then p
 copies to their public repositories and attach the ZIP and its `.sha256` to a GitHub
 pre-release. A later beta is a fresh export pushed as one more commit, never the private
 history.
+
+### Mac app updates
+
+[DEC-0050](wiki/decisions/DEC-0050-mac-app-updates.md). The signing key was created on
+2026-12-26 in the owner's login Keychain, account `mississipeer-beta`; its public half is in
+`Mississipeer/BetaUpdates.plist`. Never create another: betas already installed accept only this
+one. Keep a backup of it. This writes the private key to a file, which belongs in a password
+manager and nowhere else:
+
+```sh
+.build/sparkle/output/bin/generate_keys --account mississipeer-beta -x <private file>
+```
+
+macOS asks once before `sign_update` may use the key.
+
+**For every beta:** also run `Scripts/bootstrap-sparkle.sh` in the public copy before
+`build-local-test-zip.sh`. Publish the GitHub release with the ZIP first, then make the feed
+from this repository, where the key is:
+
+```sh
+curl -fsSLo live-beta.xml https://raw.githubusercontent.com/Steolepanda/Mississipeer/updates/beta.xml
+Mississipeer/Scripts/make-update-feed.py --zip "$OUT/Mississipeer-0.2.0-beta.3-mac.zip" \
+  --url https://github.com/Steolepanda/Mississipeer/releases/download/v0.2.0-beta.3/Mississipeer-0.2.0-beta.3-mac.zip \
+  --label "0.2.0 beta 3" --notes docs/release-notes/0.2.0-beta.3-update-window.txt --previous live-beta.xml --out beta.xml
+```
+
+For the first feed, leave out the `curl` line and `--previous`. Push `beta.xml` as the only file
+on the public repository's `updates` branch. GitHub can take about five minutes to serve it.
 
 ---
 

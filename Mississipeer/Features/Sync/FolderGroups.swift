@@ -221,7 +221,7 @@ struct FolderGroupsEditor: View {
     private var canSave: Bool { trimmed.allSatisfy { !$0.name.isEmpty } }
 
     private func add() {
-        draft.append(SyncFolderGroup(id: UUID(), name: "New Group", colorHex: "5AC8FA"))
+        draft.append(SyncFolderGroup(id: UUID(), name: "New Group", colorHex: SyncFolderGroup.unusedColorHex(among: draft)))
     }
 
     private func save() {

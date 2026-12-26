@@ -3,9 +3,45 @@ import PeerSyncKit
 
 extension SyncthingCoordinator {
     func addFolder(at URL: URL, mode: SyncFolderMode = .sendOnly) async throws {
-        let canonicalURL = canonical(URL)
+        let folder = try await register(FolderAddition(url: URL, mode: mode))
+        await indexThenRefresh([folder])
+    }
+
+    /// Adds each folder on its own (DEC-0048): one that cannot be added does not
+    /// stop the rest.
+    func addFolders(_ additions: [FolderAddition]) async -> [FolderBatchFailure] {
+        var failures: [FolderBatchFailure] = []
+        var added: [URL] = []
+        folderBatchesInProgress += 1
+        for addition in additions {
+            do { added.append(try await register(addition)) } catch {
+                failures.append(FolderBatchFailure(name: addition.url.lastPathComponent, message: Self.batchMessage(error)))
+            }
+        }
+        folderBatchesInProgress -= 1
+        await indexThenRefresh(added)
+        return failures
+    }
+
+    /// Media comes after registration: a folder belongs to sync even when its
+    /// media cannot be read. The refresh saves which library each folder has.
+    private func indexThenRefresh(_ folders: [URL]) async {
+        await indexer.start()
+        if !folders.isEmpty { await indexer.addFolders(at: folders) }
+        await refresh()
+    }
+
+    /// The app's own words, never an engine or file system error.
+    private static func batchMessage(_ error: Error) -> String {
+        (error as? SyncConfigurationError)?.errorDescription ?? "It could not be added. Check the folder and try again."
+    }
+
+    /// Saves the folder and gives it to the engine; returns its canonical URL.
+    private func register(_ addition: FolderAddition) async throws -> URL {
+        let canonicalURL = canonical(addition.url)
         let configuration = try await configurationStore.load()
         try validateNewFolder(canonicalURL, in: configuration)
+        try validateSourceFolder(canonicalURL)
 
         var record = ManagedSyncFolderRecord(
             id: UUID(),
@@ -13,16 +49,26 @@ extension SyncthingCoordinator {
             libraryID: nil,
             name: canonicalURL.lastPathComponent,
             localURL: canonicalURL,
-            mode: mode,
-            sharedWithSyncthingDeviceIDs: [],
+            mode: addition.mode,
+            sharedWithSyncthingDeviceIDs: configuration.pairedDevices
+                .filter { addition.deviceIDs.contains($0.id) }.compactMap(\.syncthingDeviceID),
             isControlFolder: false,
             createdAt: Date()
         )
+        if configuration.folderGroups.contains(where: { $0.id == addition.groupID }) {
+            Self.assign(addition.groupID, to: &record)
+        }
         #if os(macOS)
-        if ProjectFolderRules.looksLikeProject(canonicalURL) {
+        let skipsOutput = addition.skipsOutput
+        if let settings = await Task.detached(priority: .userInitiated, operation: { () -> ProjectFolderSettings? in
+            guard ProjectFolderRules.looksLikeProject(canonicalURL) else { return nil }
+            return ProjectFolderSettings(
+                skippedPaths: skipsOutput ? ProjectFolderRules.plainOutputPaths(in: canonicalURL) : [],
+                savesGitHistory: true
+            )
+        }).value {
             // On disk before the engine knows the folder, so its first scan
             // never announces Git data. If that fails, the folder is not added.
-            let settings = ProjectFolderSettings()
             try ProjectFolderRules.writeIgnoreFile(in: canonicalURL, settings: settings)
             record.project = settings
         }
@@ -31,27 +77,14 @@ extension SyncthingCoordinator {
             try SyncPathValidator.validate(canonicalURL, against: latest.folders.compactMap { $0.isControlFolder ? nil : $0.localURL })
             latest.folders.append(record)
         }
-        // Register app intent before media ingestion. A disabled daemon still
-        // owns this folder through persisted configuration and reconciles it
-        // when enabled. Never expose a standalone local library.
-        await indexer.start()
-        await indexer.addFolders(at: [canonicalURL])
-        if let library = await indexer.currentState().libraries.first(where: {
-            $0.rootURL.map(canonical) == canonicalURL
-        }) {
-            record.libraryID = library.id
-            _ = try await configurationStore.update { latest in
-                if let index = latest.folders.firstIndex(where: { $0.id == record.id }) {
-                    latest.folders[index].libraryID = library.id
-                }
-            }
-        }
+        // A disabled daemon still owns this folder through persisted
+        // configuration and reconciles it when enabled.
         if await serviceManager.state() == .running {
             // Persistence is authoritative; refresh reconciles a transient
             // REST failure without asking the user to add the folder again.
             try? await putFolder(record)
         }
-        await refresh()
+        return canonicalURL
     }
 
     func stopSyncing(folderID: UUID) async throws {
@@ -157,6 +190,56 @@ extension SyncthingCoordinator {
         at URL: URL,
         mode: SyncFolderMode = .receiveOnly
     ) async throws {
+        try await accept(syncthingFolderID, from: deviceID, at: URL, mode: mode, isProject: false)
+        await indexThenRefresh([canonical(URL)])
+    }
+
+    /// Accepts several offers at once (DEC-0048). A destination that already
+    /// holds a copy is used as it is; a missing one is created.
+    func acceptFolders(_ acceptances: [FolderAcceptance]) async -> [FolderBatchFailure] {
+        var failures: [FolderBatchFailure] = []
+        var added: [URL] = []
+        folderBatchesInProgress += 1
+        for item in acceptances {
+            let isNew = !FileManager.default.fileExists(atPath: item.destination.path)
+            do {
+                if isNew { try FileManager.default.createDirectory(at: item.destination, withIntermediateDirectories: false) }
+                try await accept(
+                    item.folder.syncthingFolderID, from: item.folder.offeredBySyncthingDeviceID,
+                    at: item.destination, mode: item.mode, isProject: item.isProject
+                )
+                added.append(canonical(item.destination))
+            } catch {
+                // Saved before the engine answered: the next refresh finishes it.
+                let saved = try? await configurationStore.load().folders
+                let destination = canonical(item.destination)
+                if saved?.contains(where: {
+                    $0.syncthingFolderID == item.folder.syncthingFolderID && $0.localURL.map(canonical) == destination
+                }) == true {
+                    added.append(destination)
+                    continue
+                }
+                if isNew {
+                    // Only what was made above: `rmdir` refuses a directory with
+                    // anything else in it.
+                    try? FileManager.default.removeItem(at: item.destination.appendingPathComponent(ProjectFolderRules.ignoreFileName))
+                    rmdir(item.destination.path)
+                }
+                failures.append(FolderBatchFailure(name: item.folder.name, message: Self.batchMessage(error)))
+            }
+        }
+        folderBatchesInProgress -= 1
+        await indexThenRefresh(added)
+        return failures
+    }
+
+    private func accept(
+        _ syncthingFolderID: String,
+        from deviceID: String,
+        at URL: URL,
+        mode: SyncFolderMode,
+        isProject: Bool
+    ) async throws {
         #if !os(macOS)
         throw SyncConfigurationError.macOnly
         #else
@@ -179,24 +262,32 @@ extension SyncthingCoordinator {
             isControlFolder: false,
             createdAt: Date()
         )
+        record.project = try await writeProjectRules(in: canonicalURL, always: isProject)
         configuration.folders.append(record)
         configuration = try await configurationStore.update { latest in
             try SyncthingFolderIDValidator.validateAvailable(syncthingFolderID, among: latest.folders.map(\.syncthingFolderID))
             try SyncPathValidator.validate(canonicalURL, against: latest.folders.compactMap { $0.isControlFolder ? nil : $0.localURL })
             if !latest.folders.contains(where: { $0.id == record.id }) { latest.folders.append(record) }
         }
-        await indexer.start()
-        await indexer.addFolders(at: [canonicalURL])
-        if let library = await indexer.currentState().libraries.first(where: { $0.rootURL.map(canonical) == canonicalURL }) {
-            record.libraryID = library.id
-            _ = try await configurationStore.update { latest in
-                if let index = latest.folders.firstIndex(where: { $0.id == record.id }) { latest.folders[index].libraryID = library.id }
-            }
-        }
         try await putFolder(record)
-        await refresh()
         #endif
     }
+
+    #if os(macOS)
+    /// The project rules for a folder that another device shared, on disk before
+    /// the engine sees it, so this Mac's own Git data and build output are never
+    /// offered back (DEC-0048). The device that added the project saves its Git
+    /// history, so this one starts without.
+    func writeProjectRules(in directory: URL, always: Bool = false) async throws -> ProjectFolderSettings? {
+        let isProject = await Task.detached(priority: .userInitiated) {
+            always || ProjectFolderRules.looksLikeProject(directory)
+        }.value
+        guard isProject else { return nil }
+        let settings = ProjectFolderSettings()
+        try ProjectFolderRules.writeIgnoreFile(in: directory, settings: settings)
+        return settings
+    }
+    #endif
 
     func rejectPendingFolder(_ folder: PendingFolder) async throws {
         try await client.rejectPendingFolder(

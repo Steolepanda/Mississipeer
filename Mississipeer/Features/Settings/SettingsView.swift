@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var diagnosticsCopied = false
     #if os(macOS)
     @State private var isShowingPairing = false
+    @EnvironmentObject private var updater: AppUpdater
     #endif
     /// Set by the sidebar + panel to open pairing after switching here.
     @Binding private var pairingRequested: Bool
@@ -52,6 +53,9 @@ struct SettingsView: View {
                     ForEach(AppAppearance.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
+            #if os(macOS)
+            UpdateSettingsSection(updater: updater)
+            #endif
             Section("Your Libraries") {
                 #if os(macOS)
                 Button(action: onAddLibrary) { Label("Add a Folder", systemImage: "folder.badge.plus") }

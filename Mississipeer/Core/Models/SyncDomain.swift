@@ -229,13 +229,57 @@ struct SyncFolderGroup: Codable, Hashable, Identifiable, Sendable {
     /// point at a default group before the list has ever been saved.
     static let defaults: [SyncFolderGroup] = [
         ("Red", "FF3B30"), ("Orange", "FF9500"), ("Yellow", "FFCC00"), ("Green", "34C759"),
-        ("Blue", "007AFF"), ("Purple", "AF52DE"), ("Gray", "8E8E93")
+        ("Blue", "007AFF"), ("Purple", "AF52DE"), ("Gray", "8E8E93"),
+        // Added by DEC-0048. Only ever append: the position makes the identifier.
+        ("Pink", "FF6FB5"), ("Teal", "1F7A8C"), ("Indigo", "4B3FBF"), ("Brown", "A2845E"),
+        ("Mint", "3FD6B8"), ("Cyan", "55BEF0"), ("Lime", "B6DB2F"), ("Peach", "FFB491"), ("Lavender", "C3B1F7")
     ].enumerated().map { index, group in
         SyncFolderGroup(
             id: UUID(uuid: (0x4D, 0x69, 0x73, 0x73, 0x69, 0x70, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, UInt8(index + 1))),
             name: group.0,
             colorHex: group.1
         )
+    }
+    static let paletteVersion = 2
+    /// The defaults every version before the palette was numbered had.
+    static let firstPalette = Set(defaults.prefix(7).map(\.id))
+
+    /// A color no group uses yet, for a new one.
+    static func unusedColorHex(among groups: [SyncFolderGroup]) -> String {
+        let used = Set(groups.map { $0.colorHex.uppercased() })
+        if let color = defaults.map(\.colorHex).first(where: { !used.contains($0) }) { return color }
+        // The default colors are groups from the start, so this is the usual
+        // case: the color that differs most from every color in use.
+        let taken = used.compactMap(channels)
+        let shades: [(saturation: Double, brightness: Double)] = [(0.75, 0.92), (0.45, 0.95), (0.85, 0.6)]
+        var best: [Double] = [0.35, 0.78, 0.98]
+        var bestDistance = -1.0
+        for shade in shades {
+            for step in 0..<36 {
+                let color = rgb(hue: Double(step) / 36, saturation: shade.saturation, brightness: shade.brightness)
+                let nearest = taken.map { distance(color, $0) }.min() ?? 0
+                if nearest > bestDistance { (best, bestDistance) = (color, nearest) }
+            }
+        }
+        return best.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
+    }
+
+    private static func distance(_ first: [Double], _ second: [Double]) -> Double {
+        var sum = 0.0
+        for (one, other) in zip(first, second) { sum += (one - other) * (one - other) }
+        return sum
+    }
+
+    private static func channels(_ hex: String) -> [Double]? {
+        guard hex.count == 6, let value = Int(hex, radix: 16) else { return nil }
+        return [16, 8, 0].map { Double((value >> $0) & 0xFF) / 255 }
+    }
+
+    private static func rgb(hue: Double, saturation: Double, brightness: Double) -> [Double] {
+        [5.0, 3.0, 1.0].map { offset in
+            let k = (offset + hue * 6).truncatingRemainder(dividingBy: 6)
+            return brightness * (1 - saturation * max(0, min(k, 4 - k, 1)))
+        }
     }
 }
 

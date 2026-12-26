@@ -76,3 +76,6 @@ evidence instead.
 | DEC-0045 | accepted | 2026-12-09 | [Finder tags travel from Macs; iPhone and iPad copy them from the engine's record](DEC-0045-finder-tags-between-devices.md) |
 | DEC-0046 | accepted | 2026-12-14 | [Public beta on GitHub: a scrubbed one-commit copy and the unsigned Local Test package](DEC-0046-public-beta-on-github.md) |
 | DEC-0047 | accepted | 2026-12-22 | [Members of a shared folder sync with each other without the source](DEC-0047-members-sync-without-the-source.md) |
+| DEC-0048 | accepted | 2026-12-25 | [Add and accept several folders at once, and start from a copy that is already there](DEC-0048-several-folders-at-once.md) |
+| DEC-0049 | accepted | 2026-12-25 | [Project folders carry a copy of their Git history](DEC-0049-git-history-copies.md) |
+| DEC-0050 | accepted | 2026-12-26 | [The Mac beta updates itself with Sparkle, from a signed feed on GitHub](DEC-0050-mac-app-updates.md) |

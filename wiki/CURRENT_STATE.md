@@ -1,6 +1,6 @@
 # Current State
 
-> Last reviewed: 2026-12-22 (Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
+> Last reviewed: 2026-12-26 (Mac app updates; Several folders at once and Git history; Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
 > Supersedes `PROJECT_STATUS.md`. Detailed history lives in
 > [`changelog/CHANGELOG.md`](changelog/CHANGELOG.md) and `evidence/`.
 
@@ -22,17 +22,32 @@ and the next player controls have passed their automated source gate. The checkl
 
 ## What is true now
 
+- **The Mac beta can update itself, but the feed is not live**
+  ([DEC-0050](decisions/DEC-0050-mac-app-updates.md),
+  evidence). The menu command, the settings, the packaging
+  and the signed feed work in a whole-update test on one Mac. The signing key is in the owner's login
+  Keychain (2026-12-26). v0.2.0-beta.3 (build 3) is built from the public copy but not published.
+  **Next (owner):** publish beta 3 and its signed
+  feed ([runbook](../RELEASE-RUNBOOK.md#mac-app-updates)).
+  Team-signed copies on the owner's Macs never use this feed.
+- **Several folders can be added or accepted at once, and projects carry a copy of their Git
+  history** ([DEC-0048](decisions/DEC-0048-several-folders-at-once.md),
+  [DEC-0049](decisions/DEC-0049-git-history-copies.md),
+  evidence). Passed with real Git and
+  two real engines on one Mac. **Next (with the owner, both Macs on the local network):** pair
+  the Macs, move one small project from Resilio Sync, then the rest.
 - **Devices that joined a folder sync with each other while its source is off**
   ([DEC-0047](decisions/DEC-0047-members-sync-without-the-source.md)): existing folders
   pick it up without joining or downloading again. Passed with three real engines
   (evidence). Installed on both Macs, the iPhone and the iPad, where the
   Air connects directly to both. **Next:** transfer a file with the source Mac off.
-- **Known failure on macOS 27.3:** 21 `AgentSyncTests` fail, also without this change: a folder
-  URL saved without a trailing slash no longer equals its path read back
-  (`AgentSyncService`). No folder in the owner's settings is saved that way.
 - **A folder's peer count opens its peer list** (Mac, iPhone, iPad): each device with
   N files to / Synced with / Not set up on / Paused / Offline. Unit-tested and checked in
   the installed Mac app; not yet tried on the iPhone or iPad.
+- **v0.2.0-beta.2 is public on GitHub** (2026-12-22, build 2). Build 2 was uploaded to
+  App Store Connect on 2026-12-23 and accepted for processing; not yet installed from TestFlight.
+  **Next (owner):** file the French encryption declaration and upload it; then add Apple's
+  compliance code ([runbook](../RELEASE-RUNBOOK.md#app-store-connect-encryption-answers)).
 - **A public beta can be exported** ([DEC-0046](decisions/DEC-0046-public-beta-on-github.md)):
   `scripts/export-public` makes one-commit public copies of Mississipeer and PeerSyncKit with
   the owner's identifiers and test records removed, and the unsigned Local Test package is

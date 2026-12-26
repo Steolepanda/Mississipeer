@@ -136,8 +136,15 @@ The protocol extension supplies defaults for the optional queue APIs so older
 mocks and previews stay source-compatible; the coordinator is the only
 production implementation.
 
-On macOS, the Folders screen routes Add a Folder (from the sidebar + panel,
-Command-O, or a Finder drop), share-key destination, and pending folder
+On macOS, several folders, a folder of projects, or a drop on a group heading open
+`FolderImportView`; `FolderImportScan` prepares its rows and only reads. `addFolders` and
+`acceptFolders` register each folder on its own and return the ones that failed. `acceptFolders`
+uses or creates the directory `FolderAcceptPlan` chose, and removes one it created only if it is
+empty. `joinShare(_:at:usingExistingFiles:)` joins a directory with files as a whole folder
+([DEC-0048](../decisions/DEC-0048-several-folders-at-once.md)).
+
+The Folders screen routes Add a Folder (from the sidebar + panel or
+Command-O), share-key destination, and pending folder
 destination requests through one folder importer. **Pause All** in its status
 bar calls `setFolderPaused` once per local synced folder whose state differs.
 There is no global pause flag, so per-folder resume afterwards works as usual
@@ -155,6 +162,13 @@ the operation after the user chooses a folder.
 saved, so the first scan already skips Git data. `reconcileProjectIgnores` restores the
 block on every refresh and keeps the owner's other lines. `setProjectSettings` changes or
 removes it, and refuses a selective folder. `folderDTO` sends the longer watcher delay.
+Accepted folders and joins into existing files get the same block first (DEC-0048).
+
+`GitHistoryStore` saves each repository as Git bundles below `.mississipeer-git/<short device
+ID>/` and restores them; `GitHistoryQueue` runs one job at a time. The coordinator's
+`gitHistoryTask` saves for records whose `project.savesGitHistory` is true, unless Git data
+syncs or the folder is Receive Only. A hold does not stop it
+([DEC-0049](../decisions/DEC-0049-git-history-copies.md)).
 
 `folderDTO` and `setFolderPaused` treat a folder as paused when `isPaused` **or**
 `SyncConfigurationStore.holds` says an agent holds it. Resuming from the app ends the
@@ -214,6 +228,7 @@ attribute is written, validated, without following links, inside the folder.
 | Manifest freshness | 180 s | `SyncthingCoordinator.refresh` |
 | Folder rescan interval / watcher | 3600 s, `fsWatcherEnabled = true` | PeerSyncKit `SyncthingFolderConfigurationDTO` |
 | Project folder watcher | 120 s quiet, 1,800 s limit (engine default 10 s) | `ProjectFolderRules.watcherDelay`, `.watcherTimeout` ([DEC-0040](../decisions/DEC-0040-project-folders-and-agent-holds.md)) |
+| Git history copy | first look 60 s after start, then every 900 s; new first bundle after 100 bundles or when additions pass 50 MB and the first bundle; 2 GB kept free | `GitHistoryStore` ([DEC-0049](../decisions/DEC-0049-git-history-copies.md)) |
 | Conflict count | background walk at most every 600 s per folder, ≤ 50,000 items, stops at 100 conflicts; Check for Changes recounts | `SyncFolderConflictCounts` ([DEC-0044](../decisions/DEC-0044-download-progress-and-off-path-folder-walks.md)) |
 | Per-file download progress | engine `DownloadProgress` every 5 s (`progressUpdateIntervalS` left at its default); UI reads it every 2 s while a folder needs bytes; cursor restarts after 20 s with no event | `SyncthingCoordinator.downloadProgress`, `TransferProgressModel.pollInterval` (DEC-0044) |
 | User-facing sync errors | fixed messages; raw error text is never shown | `SyncDiagnosticRedactor` |
@@ -229,6 +244,10 @@ attribute is written, validated, without following links, inside the folder.
 
 - A project's skip rules never use `(?d)`, so a peer's deletion never removes a skipped
   file, and they are on disk before the engine first scans a new folder (DEC-0040).
+- Restoring Git history never replaces existing Git data or changes a working file, and
+  nothing in another device's `index.json` is used before `Index.isValid` (DEC-0049).
+- Folder URLs are compared through `SyncPathValidator.canonical`, which gives one folder one
+  form (DEC-0048).
 - Ending an agent's hold never resumes a folder the owner paused (DEC-0040).
 - Pairing rejects a bad version, a non-32-byte key, an invalid Syncthing ID,
   self-pairing, and a different key for an already-trusted identity

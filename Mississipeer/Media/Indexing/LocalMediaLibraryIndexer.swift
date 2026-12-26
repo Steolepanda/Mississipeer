@@ -43,6 +43,8 @@ actor LocalMediaLibraryIndexer: MediaLibraryIndexing {
         return state
     }
 
+    func loadedLibraries() async -> [Library] { state.libraries }
+
     func updates() async -> AsyncStream<MediaLibraryState> {
         let id = UUID()
         return AsyncStream { continuation in
@@ -151,8 +153,87 @@ actor LocalMediaLibraryIndexer: MediaLibraryIndexing {
     }
 
     func addFolders(at URLs: [URL]) async {
+        #if os(macOS)
+        if URLs.count > 1 {
+            await addSeveralFolders(at: URLs)
+            return
+        }
+        #endif
         for URL in URLs { await addFolder(at: URL) }
     }
+
+    #if os(macOS)
+    /// Every load reads the whole media index, so a batch loads it once instead
+    /// of several times per folder (DEC-0048). The files are scanned afterwards,
+    /// without making the caller wait.
+    private func addSeveralFolders(at URLs: [URL]) async {
+        var roots: [URL] = [], running: [Task<Void, Never>] = []
+        for root in URLs.map(SyncPathValidator.canonical) where !roots.contains(root) {
+            if let task = folderAddsInProgress[root] { running.append(task) } else { roots.append(root) }
+        }
+        if !roots.isEmpty {
+            let added = roots
+            let task = Task { await self.performAddSeveral(at: added) }
+            for root in roots { folderAddsInProgress[root] = task }
+            await task.value
+            for root in roots { folderAddsInProgress[root] = nil }
+        }
+        for task in running { await task.value }
+    }
+
+    private func performAddSeveral(at roots: [URL]) async {
+        var registered = Set(roots)
+        if let configurationStore {
+            let folders = (try? await configurationStore.load())?.folders ?? []
+            registered = Set(folders.filter { !$0.isControlFolder }.compactMap { $0.localURL.map(SyncPathValidator.canonical) })
+        }
+        let historical = (try? await database.loadSnapshot())?.libraries ?? state.libraries
+        let existing = Dictionary(historical.compactMap { library -> (URL, Library)? in
+            guard library.source == .localFolder, let root = library.rootURL else { return nil }
+            return (SyncPathValidator.canonical(root), library)
+        }, uniquingKeysWith: { first, _ in first })
+
+        var added: [UUID] = []
+        var failure: String?
+        for root in roots {
+            guard registered.contains(root) else {
+                failure = "Register the folder with sync before indexing."
+                continue
+            }
+            do {
+                let library: Library
+                if let known = existing[root] {
+                    library = known
+                } else {
+                    library = Library(
+                        id: UUID(), name: root.lastPathComponent, source: .localFolder, rootURL: root,
+                        securityScopedBookmark: try await access.bookmark(for: root),
+                        mediaItemIDs: [], hostedByDeviceIDs: [], lastIndexedAt: nil
+                    )
+                }
+                let resolved = try await access.register(library)
+                if existing[root] != resolved { try await database.upsertLibrary(resolved) }
+                if monitoredRoots[library.id] == nil {
+                    monitoredRoots[library.id] = try await access.acquire(libraryID: library.id)
+                }
+                added.append(library.id)
+            } catch {
+                failure = "A library folder could not be opened."
+            }
+        }
+        await reloadFromDatabase(publish: false)
+        if let failure { state.databaseError = failure }
+        publish()
+        guard !added.isEmpty else { return }
+        let scans = added
+        Task(priority: .utility) { await self.scanAdded(scans) }
+    }
+
+    private func scanAdded(_ libraryIDs: [UUID]) async {
+        for id in libraryIDs { await rescan(libraryID: id, reloads: false) }
+        await reloadFromDatabase(publish: true)
+    }
+    #endif
 
     /// Adding reads the existing libraries and then awaits before saving. The
     /// join flow and the coordinator's library binding can both arrive in that
@@ -301,7 +382,10 @@ actor LocalMediaLibraryIndexer: MediaLibraryIndexing {
     }
     #endif
 
-    func rescan(libraryID: UUID) async {
+    func rescan(libraryID: UUID) async { await rescan(libraryID: libraryID, reloads: true) }
+
+    /// Without `reloads` the caller loads the saved items and publishes them.
+    private func rescan(libraryID: UUID, reloads: Bool) async {
         guard let library = state.libraries.first(where: { $0.id == libraryID }),
               library.source == .localFolder else { return }
         if scanningLibraryIDs.contains(libraryID) {
@@ -311,7 +395,7 @@ actor LocalMediaLibraryIndexer: MediaLibraryIndexing {
 
         scanningLibraryIDs.insert(libraryID)
         state.statusByLibraryID[libraryID] = .scanning
-        publish()
+        if reloads { publish() }
         do {
             let rootURL = try await access.acquire(libraryID: libraryID)
             let marked = onlineOnlyPaths[libraryID] ?? []
@@ -337,7 +421,7 @@ actor LocalMediaLibraryIndexer: MediaLibraryIndexing {
                 updatedLibrary.mediaItemIDs = result.mediaItems.map(\.id)
                 updatedLibrary.lastIndexedAt = Date()
                 try await database.replaceMediaIndex(for: updatedLibrary, with: result.mediaItems)
-                await reloadFromDatabase(publish: false)
+                if reloads { await reloadFromDatabase(publish: false) }
                 state.statusByLibraryID[libraryID] = .idle
             } catch {
                 state.statusByLibraryID[libraryID] = .failed(error.localizedDescription)
@@ -348,7 +432,7 @@ actor LocalMediaLibraryIndexer: MediaLibraryIndexing {
         }
 
         scanningLibraryIDs.remove(libraryID)
-        publish()
+        if reloads { publish() }
         if pendingLibraryIDs.remove(libraryID) != nil {
             await rescan(libraryID: libraryID)
         }

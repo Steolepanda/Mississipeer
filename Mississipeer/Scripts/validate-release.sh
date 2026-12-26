@@ -20,6 +20,9 @@ SYNCTHING_LICENSE="${SYNCTHING_DIRECTORY}/MPL-2.0.txt"
 FFMPEG_EXECUTABLE="${APP_PATH}/Contents/Frameworks/MississipeerFFmpeg.framework/Versions/A/MississipeerFFmpeg"
 FFMPEG_LICENSE="${APP_PATH}/Contents/Resources/LGPL-2.1.txt"
 
+SPARKLE_CONTENTS="${APP_PATH}/Contents/Frameworks/Sparkle.framework/Versions/B"
+SPARKLE_UPDATER="${SPARKLE_CONTENTS}/Updater.app"
+
 mkdir -p "${EVIDENCE_DIR}"
 for required_path in \
     "${APP_EXECUTABLE}" \
@@ -29,7 +32,10 @@ for required_path in \
     "${SYNCTHING_EXECUTABLE}" \
     "${SYNCTHING_LICENSE}" \
     "${FFMPEG_EXECUTABLE}" \
-    "${FFMPEG_LICENSE}"
+    "${FFMPEG_LICENSE}" \
+    "${SPARKLE_CONTENTS}/Sparkle" \
+    "${SPARKLE_CONTENTS}/Autoupdate" \
+    "${SPARKLE_UPDATER}"
 do
     [ -e "${required_path}" ] || { echo "error: required release artifact missing: ${required_path##*/}" >&2; exit 1; }
 done
@@ -92,6 +98,9 @@ require_arm64_only "${AGENT_CLI_EXECUTABLE}" "mississipeerctl"
 require_arm64_only "${HELPER_EXECUTABLE}" "MississipeerSyncAgent"
 require_arm64_only "${SYNCTHING_EXECUTABLE}" "Syncthing"
 require_arm64_only "${FFMPEG_EXECUTABLE}" "MississipeerFFmpeg (DEC-0036)"
+require_arm64_only "${SPARKLE_CONTENTS}/Sparkle" "Sparkle (DEC-0050)"
+require_arm64_only "${SPARKLE_CONTENTS}/Autoupdate" "Sparkle Autoupdate"
+require_arm64_only "${SPARKLE_UPDATER}/Contents/MacOS/Updater" "Sparkle Updater"
 grep -q 'GNU LESSER GENERAL PUBLIC LICENSE' "${FFMPEG_LICENSE}" || {
     echo "error: the FFmpeg LGPL text is not bundled" >&2
     exit 1
@@ -105,6 +114,13 @@ grep -q '^Mozilla Public License Version 2\.0' "${SYNCTHING_LICENSE}" || {
     exit 1
 }
 
+# A release must never follow the unsigned beta's feed: that would change the Mac's identity.
+if [ "$(plutil -extract SUFeedURL raw -o - "${APP_PATH}/Contents/Info.plist" 2>/dev/null || true)" = \
+     "$(plutil -extract SUFeedURL raw -o - "${PROJECT_ROOT}/BetaUpdates.plist")" ]; then
+    echo "error: the release carries the beta update feed" >&2
+    exit 1
+fi
+
 codesign --verify --strict --verbose=2 "${SYNCTHING_EXECUTABLE}"
 codesign --verify --strict --verbose=2 "${AGENT_CLI_EXECUTABLE}"
 codesign --verify --strict --verbose=2 "${HELPER_PATH}"
@@ -113,6 +129,9 @@ verify_developer_id_signature "${APP_PATH}" "Mississipeer"
 verify_developer_id_signature "${AGENT_CLI_EXECUTABLE}" "mississipeerctl"
 verify_developer_id_signature "${HELPER_PATH}" "MississipeerSyncAgent"
 verify_developer_id_signature "${SYNCTHING_EXECUTABLE}" "Syncthing"
+verify_developer_id_signature "${SPARKLE_CONTENTS}" "Sparkle"
+verify_developer_id_signature "${SPARKLE_CONTENTS}/Autoupdate" "Sparkle-Autoupdate"
+verify_developer_id_signature "${SPARKLE_UPDATER}" "Sparkle-Updater"
 reject_debug_entitlement "${APP_PATH}" "Mississipeer"
 reject_debug_entitlement "${AGENT_CLI_EXECUTABLE}" "mississipeerctl"
 reject_debug_entitlement "${HELPER_PATH}" "MississipeerSyncAgent"

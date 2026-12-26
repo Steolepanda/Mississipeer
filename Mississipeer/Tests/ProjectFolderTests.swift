@@ -32,7 +32,7 @@ final class ProjectFolderTests: XCTestCase {
     func testChosenPathsAreAnchoredEscapedAndUnsafeOnesDropped() {
         let settings = ProjectFolderSettings(skippedPaths: ["a [1]/build", "../x", "/abs", "two\nlines", "a//b", ".stfolder", "back\\slash"])
         let patterns = ProjectFolderRules.patterns(settings)
-        XCTAssertEqual(patterns.filter { $0.hasPrefix("/") }, ["/a \\[1\\]/build"])
+        XCTAssertEqual(patterns.filter { $0.hasPrefix("/") }, ["/.sync", "/a \\[1\\]/build"])
         XCTAssertFalse(patterns.contains { $0.contains("\n") || $0.contains("..") })
     }
 
@@ -78,6 +78,31 @@ final class ProjectFolderTests: XCTestCase {
         try Data("# c\n.build/\n/test folder/\nevidence/\n*.p12\n!keep\nmissing/\n../up\n".utf8)
             .write(to: root.appendingPathComponent(".gitignore"))
         XCTAssertEqual(ProjectFolderRules.suggestions(in: root), ["build", "evidence", "out.xcresult", "test folder", "web/dist"])
+    }
+
+    func testNestedGitignoresCountAndSizesAndWarningsAreShown() throws {
+        let root = try make([
+            "server/out/a.txt", "server/out/b.txt", "server/src/a.swift", "takes/one.wav", "takes/.DS_Store", "takes/two.wav",
+            "release/App.dSYM/Info.plist", "release/App.xcarchive/Info.plist", "dist/x.js", "build/lib/.git/HEAD"
+        ])
+        try Data("out/\n".utf8).write(to: root.appendingPathComponent("server/.gitignore"))
+        try Data("takes/\nrelease/\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
+        let found = Dictionary(uniqueKeysWithValues: ProjectFolderRules.measuredSuggestions(in: root).map { ($0.path, $0) })
+        XCTAssertEqual(Set(found.keys), ["server/out", "takes", "release", "dist", "build"])
+        XCTAssertEqual(found["server/out"]?.files, 2)
+        XCTAssertEqual(found["takes"]?.caution, .recordings(2), "Files after a skipped file still count")
+        XCTAssertEqual(found["release"]?.caution, .appArchives)
+        XCTAssertEqual(found["build"]?.caution, .gitRepository)
+        XCTAssertEqual(ProjectFolderRules.plainOutputPaths(in: root), ["dist", "server/out"], "Only plain output is skipped without asking")
+    }
+
+    func testNewerToolCachesAreSkippedAndHistoryCopiesAreNot() {
+        for name in [".svelte-kit", ".turbo", ".pytest_cache", ".DS_Store", ".venv", ".venv312", "Film.mkv.!sync"] {
+            XCTAssertTrue(ProjectFolderRules.isGeneratedName(name), name)
+        }
+        for name in [".swiftpm", ".wrangler", "build", ProjectFolderRules.gitHistoryName, ".gitignore"] {
+            XCTAssertFalse(ProjectFolderRules.isGeneratedName(name), name)
+        }
     }
 
     func testQuietCheckIgnoresSkippedItems() throws {
@@ -348,11 +373,67 @@ final class ProjectFolderCoordinatorTests: XCTestCase {
         let (coordinator, store) = try await makeCoordinator(root: root)
         try await coordinator.addFolder(at: folder, mode: .sendOnly)
         let saved = try await store.load()
-        XCTAssertEqual(saved.folders.first?.project, ProjectFolderSettings())
+        XCTAssertEqual(saved.folders.first?.project, ProjectFolderSettings(savesGitHistory: true))
         XCTAssertEqual(ProjectDaemonURLProtocol.rulesOnDiskAtFirstPut(), true)
         let sent = try XCTUnwrap(ProjectDaemonURLProtocol.folder())
         XCTAssertEqual(sent["fsWatcherDelayS"] as? Double, 120)
         XCTAssertEqual(sent["fsWatcherTimeoutS"] as? Double, 1800)
+    }
+
+    /// DEC-0048: each folder on its own, in one group, and one that fails does
+    /// not stop the others.
+    func testAddingSeveralFoldersPutsThemInOneGroup() async throws {
+        let root = TestScratch.makeDirectory()
+        let folder = try makeProject(root)
+        for path in ["App/build", "Music"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        try Data("x".utf8).write(to: folder.appendingPathComponent("build/a.o"))
+        let (coordinator, store) = try await makeCoordinator(root: root)
+        let blue = SyncFolderGroup.defaults[4].id
+        let failures = await coordinator.addFolders([
+            FolderAddition(url: folder, groupID: blue, skipsOutput: true),
+            FolderAddition(url: root.appendingPathComponent("Missing"), groupID: blue),
+            FolderAddition(url: folder.appendingPathComponent("build"), groupID: blue),
+            FolderAddition(url: root.appendingPathComponent("Music"), mode: .sendReceive, groupID: UUID())
+        ])
+        XCTAssertEqual(failures.map(\.name), ["Missing", "build"])
+        XCTAssertFalse(failures.contains { $0.message.contains("/") }, "No path is shown")
+        let saved = try await store.load().folders
+        XCTAssertEqual(saved.map(\.name), ["App", "Music"])
+        XCTAssertEqual(saved.map(\.groupID), [blue, nil])
+        XCTAssertNotNil(saved.first?.groupChangedAt)
+        XCTAssertEqual(saved.map(\.mode), [.sendOnly, .sendReceive])
+        XCTAssertEqual(saved.first?.project, ProjectFolderSettings(skippedPaths: ["build"], savesGitHistory: true))
+        XCTAssertNil(saved.last?.project)
+        XCTAssertEqual(ProjectDaemonURLProtocol.rulesOnDiskAtFirstPut(), true)
+    }
+
+    func testAcceptingSeveralFoldersUsesCopiesAlreadyHere() async throws {
+        let root = TestScratch.makeDirectory()
+        let existing = try makeProject(root)
+        try Data("*.log\n".utf8).write(to: existing.appendingPathComponent(".stignore"))
+        let (coordinator, store) = try await makeCoordinator(root: root)
+        func offer(_ id: String, _ name: String) -> PendingFolder {
+            PendingFolder(syncthingFolderID: id, name: name, offeredBySyncthingDeviceID: "PEER")
+        }
+        let failures = await coordinator.acceptFolders([
+            FolderAcceptance(folder: offer("offered-app", "App"), destination: existing, mode: .sendReceive, isProject: false),
+            FolderAcceptance(folder: offer("offered-app", "Again"), destination: root.appendingPathComponent("Again"), isProject: true),
+            FolderAcceptance(folder: offer("offered-new", "New"), destination: root.appendingPathComponent("New"), isProject: true)
+        ])
+        let saved = try await store.load().folders
+        XCTAssertTrue(saved.contains { $0.syncthingFolderID == "offered-app" && $0.localURL?.lastPathComponent == "App" })
+        XCTAssertTrue(saved.contains { $0.syncthingFolderID == "offered-new" })
+        XCTAssertFalse(saved.contains { $0.localURL?.lastPathComponent == "Again" })
+        XCTAssertEqual(failures.map(\.name), ["Again"])
+        for record in saved {
+            XCTAssertEqual(record.project, ProjectFolderSettings(), "The device that added a project saves its history")
+        }
+        let rules = try String(contentsOf: existing.appendingPathComponent(".stignore"), encoding: .utf8)
+        XCTAssertTrue(rules.contains("\n.git\n") && rules.hasSuffix("*.log\n"))
+        XCTAssertEqual(ProjectDaemonURLProtocol.rulesOnDiskAtFirstPut(), true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Again").path), "Nothing is left of a refused folder")
     }
 
     func testRefreshRestoresRulesAndKeepsTheOwnersLines() async throws {

@@ -1,0 +1,12 @@
+New
+• Update from inside the app: Mississipeer → Check for Updates…, and Settings → Updates.
+• Add several folders at once, or accept all offered folders into one place.
+• Join a share key into a folder that already has the files, without downloading them again.
+• Project folders carry a copy of their Git history to your other Macs.
+• Nine more colors for folder groups.
+
+Changed and fixed
+• Status updates are faster with a large media library.
+• Some folders could not be held, paused or checked by a coding agent.
+
+This is a beta. Keep a backup of anything you sync with it.

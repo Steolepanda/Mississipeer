@@ -6,6 +6,9 @@ date: 2026-12-04
 
 # DEC-0040 — Project folders skip generated files; agents hold a folder while they work
 
+> Amended by [DEC-0048](DEC-0048-several-folders-at-once.md) (more skip rules, also for accepted
+> folders) and [DEC-0049](DEC-0049-git-history-copies.md) (copies of the Git history).
+
 ## Context
 
 The owner wants to sync folders that are work in progress, often edited by coding

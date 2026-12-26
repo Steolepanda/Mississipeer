@@ -7,7 +7,8 @@ date: 2026-12-04
 # DEC-0042 — Color groups organise the Folders list
 
 > Amended by [DEC-0043](DEC-0043-folder-colors-between-devices.md): devices that share a
-> folder now agree on its color.
+> folder now agree on its color. [DEC-0048](DEC-0048-several-folders-at-once.md) adds nine
+> default colors.
 
 ## Context
 

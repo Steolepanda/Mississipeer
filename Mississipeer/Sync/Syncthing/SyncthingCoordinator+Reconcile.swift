@@ -40,19 +40,30 @@ extension SyncthingCoordinator {
     }
 
     func ensureLibraryBindings(configuration: inout SyncConfiguration) async {
+        // A batch adds its libraries together at its end (DEC-0048).
+        guard folderBatchesInProgress == 0 else { return }
         await indexer.start()
-        var state = await indexer.currentState()
+        let roots = Dictionary(configuration.folders.compactMap { folder in
+            folder.isControlFolder ? nil : folder.localURL.map { (folder.id, canonical($0)) }
+        }, uniquingKeysWith: { first, _ in first })
+        func byRoot(_ libraries: [Library]) -> [URL: UUID] {
+            Dictionary(libraries.compactMap { library in library.rootURL.map { (canonical($0), library.id) } },
+                       uniquingKeysWith: { first, _ in first })
+        }
+        // Reading the whole media index on every refresh takes seconds in a
+        // large library, so it is read only when the folders changed.
+        var libraries = byRoot(await indexer.loadedLibraries())
+        if Set(libraries.keys) != Set(roots.values) { libraries = byRoot(await indexer.currentState().libraries) }
+        let missing = Set(roots.values).subtracting(libraries.keys)
+        if !missing.isEmpty {
+            await indexer.addFolders(at: missing.sorted { $0.path < $1.path })
+            libraries = byRoot(await indexer.currentState().libraries)
+        }
         var changed = false
-        for index in configuration.folders.indices where !configuration.folders[index].isControlFolder {
-            guard let localURL = configuration.folders[index].localURL else { continue }
-            var library = state.libraries.first { $0.rootURL.map(canonical) == canonical(localURL) }
-            if library == nil {
-                await indexer.addFolders(at: [localURL])
-                state = await indexer.currentState()
-                library = state.libraries.first { $0.rootURL.map(canonical) == canonical(localURL) }
-            }
-            if configuration.folders[index].libraryID != library?.id {
-                configuration.folders[index].libraryID = library?.id
+        for index in configuration.folders.indices {
+            guard let root = roots[configuration.folders[index].id] else { continue }
+            if configuration.folders[index].libraryID != libraries[root] {
+                configuration.folders[index].libraryID = libraries[root]
                 changed = true
             }
         }

@@ -83,7 +83,11 @@ playback state, and a versioned JSON sync configuration shared with the helper.
   Color groups add top-level `folderGroups` and a folder's `groupID` and
   `groupChangedAt` ([DEC-0042](../decisions/DEC-0042-folder-color-groups.md),
   [DEC-0043](../decisions/DEC-0043-folder-colors-between-devices.md)). A missing list decodes as
-  the seven defaults, an empty one stays empty.
+  the defaults, an empty one stays empty. `folderGroupPalette` says which set of default
+  colors the file was given; without it, saved groups get the later colors once
+  ([DEC-0048](../decisions/DEC-0048-several-folders-at-once.md)). A folder's `project` gains
+  the optional `savesGitHistory`, absent means off
+  ([DEC-0049](../decisions/DEC-0049-git-history-copies.md)).
   The selective fields decode as off/empty when absent, so older files load
   unchanged; the schema version is not bumped. `pendingOnlineOnlyPaths` is written
   before a removal changes ignore patterns and cleared when it ends; anything left

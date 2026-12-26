@@ -6,18 +6,32 @@ import SwiftUI
 /// setup that makes agents hold it while they work.
 struct ProjectFolderView: View {
     let folder: SyncFolder
+    let loadHistory: () async -> [GitHistoryStatus]
+    /// Return what to tell the owner, or nil when it worked.
+    let onSaveHistory: () async -> String?
+    let onRestoreHistory: (_ repository: String) async -> String?
     let onSave: (ProjectFolderSettings?) async -> Void
     let onClose: () -> Void
 
     @State private var isProject: Bool
     @State private var settings: ProjectFolderSettings
-    @State private var suggestions: [String]?
+    @State private var suggestions: [ProjectFolderRules.Suggestion]?
+    @State private var showsAllSuggestions = false
+    @State private var history: [GitHistoryStatus] = []
+    @State private var isHistoryBusy = false
+    @State private var historyMessage: String?
     @State private var isSaving = false
     @State private var setupMessage: String?
 
-    init(folder: SyncFolder, suggestions: [String]? = nil,
+    init(folder: SyncFolder, suggestions: [ProjectFolderRules.Suggestion]? = nil,
+         loadHistory: @escaping () async -> [GitHistoryStatus] = { [] },
+         onSaveHistory: @escaping () async -> String? = { nil },
+         onRestoreHistory: @escaping (_ repository: String) async -> String? = { _ in nil },
          onSave: @escaping (ProjectFolderSettings?) async -> Void, onClose: @escaping () -> Void) {
         self.folder = folder
+        self.loadHistory = loadHistory
+        self.onSaveHistory = onSaveHistory
+        self.onRestoreHistory = onRestoreHistory
         self.onSave = onSave
         self.onClose = onClose
         _isProject = State(initialValue: folder.project != nil)
@@ -29,7 +43,13 @@ struct ProjectFolderView: View {
 
     /// Suggestions plus anything already skipped, so a choice stays visible
     /// after the item itself is gone.
-    private var skippable: [String] { Set((suggestions ?? []) + settings.skippedPaths).sorted() }
+    /// Largest first, as the suggestions come.
+    private var skippable: [ProjectFolderRules.Suggestion] {
+        let suggested = suggestions ?? [], known = Set(suggested.map(\.path))
+        return suggested + settings.skippedPaths.filter { !known.contains($0) }.sorted().map { .init(path: $0) }
+    }
+
+    private static let shortListCount = 12
 
     /// Starting to sync what was skipped can meet older copies elsewhere.
     private var syncsMoreThanBefore: Bool {
@@ -52,8 +72,9 @@ struct ProjectFolderView: View {
                 if isProject {
                     Section("What to skip") {
                         LabeledContent("Always skipped") {
-                            Text((ProjectFolderRules.generatedNames + ProjectFolderRules.generatedPaths).joined(separator: ", "))
+                            Text("Packages, caches, build data and other files that can be made again, such as node_modules, .build, DerivedData and .venv")
                                 .multilineTextAlignment(.trailing)
+                                .help((ProjectFolderRules.generatedNames + ProjectFolderRules.generatedPaths + ProjectFolderRules.generatedGlobs).joined(separator: ", "))
                         }
                         Toggle(isOn: Binding(get: { !settings.includesGit }, set: { settings.includesGit = !$0 })) {
                             Text("Skip Git data (.git)")
@@ -62,16 +83,23 @@ struct ProjectFolderView: View {
                         if suggestions == nil {
                             ProgressView("Looking for more to skip").controlSize(.small)
                         }
-                        ForEach(skippable, id: \.self) { path in
-                            Toggle("Skip \(path)", isOn: Binding(
-                                get: { settings.skippedPaths.contains(path) },
+                        ForEach(showsAllSuggestions ? skippable : Array(skippable.prefix(Self.shortListCount))) { item in
+                            Toggle(isOn: Binding(
+                                get: { settings.skippedPaths.contains(item.path) },
                                 set: { skip in
-                                    settings.skippedPaths.removeAll { $0 == path }
-                                    if skip { settings.skippedPaths.append(path); settings.skippedPaths.sort() }
+                                    settings.skippedPaths.removeAll { $0 == item.path }
+                                    if skip { settings.skippedPaths.append(item.path); settings.skippedPaths.sort() }
                                 }
-                            ))
+                            )) {
+                                Text("Skip \(item.path)")
+                                if let detail = Self.detail(item) { Text(detail) }
+                            }
+                        }
+                        if !showsAllSuggestions, skippable.count > Self.shortListCount {
+                            Button("Show \(skippable.count - Self.shortListCount) More") { showsAllSuggestions = true }.buttonStyle(.link)
                         }
                     }
+                    if !settings.includesGit { historySection }
                     Section {
                         LabeledContent("Claude Code") {
                             Button("Copy Hooks") { copyHooks() }
@@ -107,10 +135,77 @@ struct ProjectFolderView: View {
             }
             .padding([.horizontal, .bottom], 24)
         }
-        .frame(width: 560, height: isProject ? 640 : 260)
+        .frame(width: 560, height: isProject ? 700 : 260)
+        .task { history = await loadHistory() }
         .task {
             guard suggestions == nil, let root = folder.localURL else { return }
-            suggestions = await Task.detached(priority: .userInitiated) { ProjectFolderRules.suggestions(in: root) }.value
+            suggestions = await Task.detached(priority: .userInitiated) { ProjectFolderRules.measuredSuggestions(in: root) }.value
+        }
+    }
+
+    private static func detail(_ item: ProjectFolderRules.Suggestion) -> String? {
+        guard item.files > 0 else { return item.caution?.label }
+        let size = ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file)
+        let files = item.files == 1 ? "1 file" : "\(item.files.formatted()) files"
+        return (["\(size), \(files)"] + (item.caution.map { [$0.label] } ?? [])).joined(separator: " · ")
+    }
+
+    // MARK: Git history (DEC-0049)
+
+    /// Copies are made only from what is saved, not from what is being edited.
+    private var isSavingHistory: Bool {
+        folder.project?.savesGitHistory == true && folder.project?.includesGit == false && folder.mode != .receiveOnly
+    }
+
+    private var historySection: some View {
+        Section {
+            if folder.mode != .receiveOnly {
+                Toggle(isOn: Binding(
+                    get: { settings.savesGitHistory == true }, set: { settings.savesGitHistory = $0 }
+                )) {
+                    Text("Save Git history in this folder")
+                    Text("Your other devices get a safe copy of your commits while Mississipeer is open.")
+                }
+            }
+            ForEach(history) { item in
+                LabeledContent {
+                    if !item.isHere, item.newestCopyAt != nil {
+                        Button("Restore") { runHistory { await onRestoreHistory(item.repository) } }
+                            .disabled(folder.project == nil || folder.project?.includesGit == true)
+                    }
+                } label: {
+                    Text(item.title(in: folder.name))
+                    Text(Self.detail(item))
+                }
+            }
+            if isSavingHistory {
+                Button("Save Now") { runHistory(onSaveHistory) }
+            }
+            if isHistoryBusy { ProgressView("Working on the Git history").controlSize(.small) }
+            if let historyMessage { Text(historyMessage).foregroundStyle(.secondary) }
+        } header: {
+            Text("Git history")
+        } footer: {
+            Text("Restore brings back the Git data and leaves your files as they are. Changes you have not committed, and all but the newest stash, are not part of the history.")
+                .frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+        }
+        .disabled(isHistoryBusy)
+    }
+
+    private static func detail(_ item: GitHistoryStatus) -> String {
+        func date(_ value: Date) -> String { value.formatted(date: .abbreviated, time: .shortened) }
+        if let savedAt = item.savedAt { return "Last change saved \(date(savedAt))" }
+        if let newest = item.newestCopyAt { return "Saved by another device \(date(newest))" }
+        return "Not saved yet"
+    }
+
+    private func runHistory(_ action: @escaping () async -> String?) {
+        isHistoryBusy = true
+        historyMessage = nil
+        Task {
+            historyMessage = await action() ?? "Done."
+            history = await loadHistory()
+            isHistoryBusy = false
         }
     }
 

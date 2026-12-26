@@ -77,7 +77,9 @@ defect. Verify against code, not against a previous summary.
 - Media: player observer 0.5 s, checkpoint delta 5 s, FSEvents latency and
   debounce 1.0 s, 4 concurrent metadata extractions.
 - Project folders: engine watcher 120 s quiet, 1,800 s limit. Agent holds: 1,800 s without
-  a renewal, 120 s quiet after expiry, hook renewal at most every 60 s (`DEC-0040`).
+  a renewal, 120 s quiet after expiry, hook renewal at most every 60 s (`DEC-0040`). Git
+  history copies: first look after 60 s, then every 900 s (`DEC-0049`).
+- App update check: every 86,400 s (`DEC-0050`).
 - SQLite `busy_timeout` 5000 ms.
 
 Do not invent new intervals or loosen a timeout without a decision record and a
@@ -133,6 +135,9 @@ test.
   registered, never use `(?d)`, and keep the owner's `.stignore` lines. A hold never
   changes `isPaused`, and holding a subfolder through ignore rules is not allowed, because
   un-ignoring edited files creates conflict copies. `AGENT-SYNC.md` is written, never read.
+- Git history copies (`DEC-0049`): a device writes only below its own ID, a restore never
+  replaces Git data or changes a working file, and another device's list is untrusted input.
+- Default group colors (`DEC-0048`) are only ever appended: the position makes the group's ID.
 - Color announcements (`DEC-0043`) are paused, empty engine folders whose label is the
   message. Never accept, unpause or list one as an offer, and treat the label as input from
   another device.
@@ -188,6 +193,9 @@ test.
   `MississipeerFFmpeg.framework` exporting only the `mpf_` shim. Enable a new
   FFmpeg component only for a handler that needs it; files come from peers and
   every parser is attack surface.
+- Sparkle is pinned to `2.11.1` by SHA-256, macOS only (`DEC-0050`). Only the packaged beta
+  carries an update feed. Never give a build the feed or key of another signing channel: the
+  Mac would become a new device to its peers.
 - New media formats are added as handlers in `MediaFormatRegistry`
   (`DEC-0036`), not by special-casing the indexer, player or browser.
 - Mississipeer must never read, modify, stop, or share a standalone Syncthing

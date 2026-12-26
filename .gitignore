@@ -23,3 +23,6 @@ xcuserdata/
 local-test-identity.json
 *.p12
 *.mobileprovision
+
+# Private key that signs Mac app updates (DEC-0050): never commit it
+*update-key*
