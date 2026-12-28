@@ -12,6 +12,7 @@ final class SettingsViewModel: ObservableObject {
     private let controller: any SyncthingControlling
     private let gateway: any MediaGatewayProtocol
     private let indexer: any MediaLibraryIndexing
+    private var libraryState = MediaLibraryState.empty
     private var libraryUpdatesTask: Task<Void, Never>?
     private var syncUpdatesTask: Task<Void, Never>?
 
@@ -45,13 +46,14 @@ final class SettingsViewModel: ObservableObject {
                 let stream = await syncEngine.updates()
                 for await state in stream where !Task.isCancelled {
                     snapshot = state
-                    apply(await indexer.currentState())
+                    apply(libraryState)
                 }
             }
         }
     }
 
     private func apply(_ value: MediaLibraryState) {
+        libraryState = value
         let state = value.registered(in: snapshot)
         libraries = state.libraries
         if state.databaseError != nil { indexStatus = "Needs attention" }

@@ -46,6 +46,7 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
     let finderTagMirror: FinderTagMirrorQueue
     /// While folders are being added together, a refresh leaves media alone.
     var folderBatchesInProgress = 0
+    var indexerStart: Task<Void, Never>?
     #if os(macOS)
     /// Saves new commits of project folders while the app runs (DEC-0049).
     var gitHistoryTask: Task<Void, Never>?
@@ -59,6 +60,14 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
     var latestDownloadProgress: [String: [String: FileTransferProgress]] = [:]
     var lastDownloadProgressEventAt: Date?
     private let appBuildRecord: AppBuildRecord
+    /// How many days to keep old versions, 0 for not at all; nil where the app
+    /// leaves the engine's setting alone (DEC-0056).
+    let oldVersionsDays: (@Sendable () -> Int)?
+    var appliedOldVersionsDays: Int?
+    /// Files that changed lately, and the engine events they come from (DEC-0057).
+    var changeLog: SyncChangeLog?
+    private let changeSource: EngineEventSource
+    private var changeLogSave: Task<Void, Never>?
 
     init(
         configurationStore: SyncConfigurationStore,
@@ -68,8 +77,12 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
         manifestRepository: SignedManifestRepository = SignedManifestRepository(),
         session: URLSession = .shared,
         rescansLibrariesAfterSync: Bool = SyncthingLibraryRescanTrigger.isPlatformDefault,
-        appBuildRecord: AppBuildRecord = AppBuildRecord()
+        appBuildRecord: AppBuildRecord = AppBuildRecord(),
+        oldVersionsDays: (@Sendable () -> Int)? = nil,
+        changeLog: SyncChangeLog? = nil
     ) {
+        self.oldVersionsDays = oldVersionsDays
+        self.changeLog = changeLog
         self.appBuildRecord = appBuildRecord
         self.rescansLibrariesAfterSync = rescansLibrariesAfterSync
         self.configurationStore = configurationStore
@@ -83,12 +96,17 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
         }
         self.client = client
         self.eventSource = EngineEventSource(client: client)
+        self.changeSource = EngineEventSource(poll: { since in
+            try await client.events(since: since, timeout: 60, types: SyncChange.eventTypes)
+        })
         self.finderTagMirror = FinderTagMirrorQueue(client: client)
     }
 
     deinit {
         eventSource.cancel()
+        changeSource.cancel()
         enrollmentTask?.cancel()
+        indexerStart?.cancel()
         #if os(macOS)
         gitHistoryTask?.cancel()
         #endif
@@ -261,6 +279,12 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
               eventSource.start(expectedGeneration: expectedGeneration, handler: { [weak self] update, isCurrent in
                   await self?.handle(update, isCurrent: isCurrent)
               }) else { return }
+        if changeLog != nil {
+            changeSource.start(expectedGeneration: changeSource.generation) { [weak self] update, isCurrent in
+                guard isCurrent(), case let .events(events, _) = update else { return }
+                await self?.noteChanges(in: events)
+            }
+        }
         #if os(iOS)
         // Checked after the await: a stop may have run during it, and it would
         // not have seen this task.
@@ -280,11 +304,27 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
             task.cancel()
             await task.value
         }
+        await changeSource.stopAndWait()
         await eventSource.cancel()?.value
+    }
+
+    /// Saves a little later, so a large download does not write the file each time.
+    func scheduleChangeLogSave() {
+        guard changeLogSave == nil else { return }
+        changeLogSave = Task { [weak self] in
+            try? await Task.sleep(for: SyncChangeLog.saveDelay)
+            await self?.saveChangeLog()
+        }
+    }
+
+    private func saveChangeLog() {
+        changeLogSave = nil
+        changeLog?.save()
     }
 
     func noteDaemonInstance(_ status: SyncthingSystemStatusDTO) {
         eventSource.noteDaemon(status)
+        changeSource.noteDaemon(status)
     }
 
     #if DEBUG

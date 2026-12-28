@@ -6,6 +6,12 @@ protocol SyncEngineProtocol: AnyObject {
     func snapshot() async -> SyncSnapshot
     func updates() async -> AsyncStream<SyncSnapshot>
     func synchronize() async throws
+    /// Bytes exchanged with the connected devices, or nil while the engine is not running.
+    func transferTotals() async -> TransferTotals?
+}
+
+extension SyncEngineProtocol {
+    func transferTotals() async -> TransferTotals? { nil }
 }
 
 protocol SyncthingControlling: AnyObject {
@@ -80,11 +86,20 @@ protocol SyncthingControlling: AnyObject {
     func downloadProgress() async -> FolderTransferProgress
     /// The devices a folder is shared with and how each is doing, read now.
     func folderPeers(folderID: UUID) async -> [FolderPeerStatus]
+    /// Files that changed in all synced folders, newest first (DEC-0057).
+    func recentChanges() async -> [SyncChange]
+    /// Applies the owner's choice of how long to keep old versions (DEC-0056).
+    func oldVersionsSettingChanged() async
+    /// A drive was connected (its path) or disconnected (nil) (DEC-0054).
+    func drivesChanged(connected volume: String?) async
 }
 
 extension SyncthingControlling {
     func downloadProgress() async -> FolderTransferProgress { [:] }
     func folderPeers(folderID: UUID) async -> [FolderPeerStatus] { [] }
+    func recentChanges() async -> [SyncChange] { [] }
+    func oldVersionsSettingChanged() async {}
+    func drivesChanged(connected volume: String?) async {}
     func addFolders(_ additions: [FolderAddition]) async -> [FolderBatchFailure] {
         var failures: [FolderBatchFailure] = []
         for addition in additions {

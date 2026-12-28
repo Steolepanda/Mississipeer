@@ -13,12 +13,14 @@ screen observes.
 | `Mississipeer/Sync/Syncthing/SyncthingCoordinator.swift` | Actor implementing `SyncEngineProtocol`, `SyncthingControlling`, `DeviceManaging`: state, start-up, scene changes, event handling, snapshot publication |
 | `SyncthingCoordinator+Refresh.swift` | `refresh`, folder health, download rate, scan progress, cached conflict count, per-file `downloadProgress()` |
 | `Sync/Syncthing/DownloadProgressEvents.swift`, `Shared/SyncFolderConflictCounts.swift` | `DownloadProgress` event parsing and `FileTransferProgress`; background conflict counts shared with the helper ([DEC-0044](../decisions/DEC-0044-download-progress-and-off-path-folder-walks.md)) |
+| `SyncthingCoordinator+Activity.swift`, `EngineOldVersions.swift`, `Core/Models/SyncChange.swift` | Recent changes, old versions, drives that come and go (DEC-0054, DEC-0056, DEC-0057) |
 | `SyncthingCoordinator+Reconcile.swift` | Devices, folders and folder records against the engine; library bindings; control folder |
 | `SyncthingCoordinator+Folders.swift` | Add, remove, accept, share, mode, pause, rescan, project settings |
 | `SyncthingCoordinator+Sharing.swift` | Share keys, joining, pending operations, iOS enrollment loop |
 | `SyncthingCoordinator+Devices.swift` | Pairing, accepting, forgetting and pausing devices |
 | `SyncthingCoordinator+Selective.swift` | Browsing, downloads, Remove Download |
 | `SyncthingCoordinator+Privacy.swift` | Private folder moves and recovery |
+| `SyncthingCoordinator+Traffic.swift` | `transferTotals()`: bytes per connected device, read without a refresh, for the Dock icon (DEC-0052) |
 | `Mississipeer/Shared/FinderTagSync.swift`, `Sync/Syncthing/FinderTagMirror.swift` | Finder tag folder options; iPhone/iPad tag copy from the engine's record ([DEC-0045](../decisions/DEC-0045-finder-tags-between-devices.md)) |
 | PeerSyncKit `SyncthingRESTClient.swift` | Typed Syncthing REST client and DTOs ([DEC-0041](../decisions/DEC-0041-peersynckit-shared-sync-package.md)) |
 | PeerSyncKit `EngineEventSource.swift` | Event loop: cursor, engine-restart detection, retry delay, start and stop |
@@ -44,7 +46,9 @@ daemon response as a new intention.
 2. `refresh()` loads `SyncConfiguration`; on failure it publishes an error
    snapshot and stops.
 3. `ensureLibraryBindings` starts the media indexer and repairs each non-control
-   folder's `libraryID` by canonical root URL.
+   folder's `libraryID` by canonical root URL. While the media index is still loading it
+   does neither, so the snapshot is not held up; one more refresh follows the load
+   ([DEC-0053](../decisions/DEC-0053-media-index-read-once.md)).
 4. On macOS, `ensureAppSessionRuntime()` relaunches the app-session helper if
    it exited ([DEC-0023](../decisions/DEC-0023-mac-sync-runs-while-app-is-open.md)).
    If no daemon is running yet, an offline snapshot is built from config alone
@@ -240,6 +244,10 @@ attribute is written, validated, without following links, inside the folder.
 | Per-file download progress | engine `DownloadProgress` every 5 s (`progressUpdateIntervalS` left at its default); UI reads it every 2 s while a folder needs bytes; cursor restarts after 20 s with no event | `SyncthingCoordinator.downloadProgress`, `TransferProgressModel.pollInterval` (DEC-0044) |
 | User-facing sync errors | fixed messages; raw error text is never shown | `SyncDiagnosticRedactor` |
 | Download-rate sample | ≥ 0.5 s apart, smoothed `0.5 × old + 0.5 × new`; no estimate below 1 KiB/s | `SyncthingCoordinator.noteInboundBytes`, `TransferEstimate.minimumRate` ([DEC-0031](../decisions/DEC-0031-add-only-selective-sync-and-priority.md)) |
+| Dock icon | speeds every 2 s while the option is on, 30 samples; sending from 100 KiB/s over 3 samples; engine down > 60 s is a problem | `DockIconController`, `TransferRateHistory`, `DockIconStatus` ([DEC-0052](../decisions/DEC-0052-dock-icon-status.md)) |
+| Recent changes | own 60 s long poll; newest 500, saved ≤ every 10 s; open lists read every 2 s | `SyncChangeLog`, `RecentChangesView` ([DEC-0057](../decisions/DEC-0057-recent-changes.md)) |
+| Old versions | 30 days by default (Mac), set once per engine start | `OldVersionsSetting`, `EngineOldVersions` ([DEC-0056](../decisions/DEC-0056-keep-old-versions.md)) |
+| Notifications | problem lasts 60 s, checked every 30 s; download ≥ 500 MB | `SyncNotificationRules`, `SyncNotifier` ([DEC-0058](../decisions/DEC-0058-notifications.md)) |
 | Prioritise expansion | ≤ 10 need pages of 200, ≤ 500 files; one retry after a scan and 1 s | `SyncthingCoordinator.downloadItems` / `prioritizeQueued` (DEC-0031) |
 | Remove Download | ≤ 10,000 local files per request; ignore confirmed by polling every 0.5 s for ≤ 30 s; modification time match within 1 s | `SelectiveEviction` ([DEC-0032](../decisions/DEC-0032-online-only-again-and-item-states.md)) |
 | Item download states | ≤ 5 need pages of 200; holder lookups for ≤ 40 queued files per listing | `SyncthingCoordinator.addTransferStates` (DEC-0032) |
@@ -376,7 +384,8 @@ back to the generic message. Mississipeer does not change Syncthing's disk limit
 (1% free by default for `minHomeDiskFree` and `minDiskFree`). An operating-system
 "no space left" error during a write is not matched and shows the generic message.
 
-`SyncStatusReducer`: needs-attention, unavailable, stale, or any conflict →
+`SyncStatusReducer` skips folders on a drive that is not connected (`DriveConnection`, DEC-0054):
+needs-attention, unavailable, stale, or any conflict →
 `.failed`; unfinished progress while unpaused → `.syncing`; any offline device →
 `.waitingForDevice`; else `.ready`.
 

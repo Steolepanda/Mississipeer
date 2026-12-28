@@ -1,0 +1,14 @@
+New
+• Compare two versions of a file and choose which to keep.
+• Get back files that another device deleted or replaced: right-click a folder, Old Versions.
+• A menu bar icon, notifications, Recent Changes, and a Dock icon that can show the sync state.
+• Shortcuts: ⌘1 Folders, ⌘2 Media, ⌘F search, ⌘O add a folder.
+
+Fixed
+• An unplugged drive no longer counts as a problem.
+• Much less processor use after launch with many folders, and a possible crash.
+
+Good to know
+• Old versions are kept for 30 days and use disk space. Change this in Settings, Old Versions.
+
+This is a beta. Keep a backup of anything you sync with it.

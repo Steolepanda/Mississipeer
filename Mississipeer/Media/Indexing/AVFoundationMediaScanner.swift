@@ -11,6 +11,8 @@ struct ExtractedMediaMetadata: Sendable {
 }
 
 protocol MediaMetadataExtracting: Sendable {
+    /// Decided by the type and the file extension alone, so the scanner asks
+    /// once per kind of file (DEC-0053).
     func supports(URL: URL, typeIdentifier: String?) -> Bool
     func metadata(for URL: URL) async throws -> ExtractedMediaMetadata
 }
@@ -102,6 +104,11 @@ actor AVFoundationMediaScanner {
 
     private let extractor: any MediaMetadataExtracting
     private let maximumConcurrentExtractions: Int
+    private struct FileKind: Hashable {
+        var typeIdentifier: String?
+        var pathExtension: String
+    }
+    private var supportedKinds: [FileKind: Bool] = [:]
 
     init(
         extractor: any MediaMetadataExtracting = MediaFormatRegistry.standard,
@@ -145,7 +152,7 @@ actor AVFoundationMediaScanner {
             guard let values = try? URL.resourceValues(forKeys: Set(keys)),
                   values.isRegularFile == true,
                   values.isSymbolicLink != true,
-                  extractor.supports(URL: URL, typeIdentifier: values.typeIdentifier) else { continue }
+                  supports(URL, typeIdentifier: values.typeIdentifier) else { continue }
 
             let relativePath = Self.relativePath(for: URL, rootURL: rootURL)
             let fileSize = Int64(values.fileSize ?? 0)
@@ -191,6 +198,15 @@ actor AVFoundationMediaScanner {
             $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending
         }
         return MediaScanResult(mediaItems: items, skippedFileCount: extracted.skipped)
+    }
+
+    /// Comparing a type with every playable one took most of a scan's time.
+    private func supports(_ URL: URL, typeIdentifier: String?) -> Bool {
+        let kind = FileKind(typeIdentifier: typeIdentifier, pathExtension: URL.pathExtension)
+        if let known = supportedKinds[kind] { return known }
+        let isSupported = extractor.supports(URL: URL, typeIdentifier: typeIdentifier)
+        supportedKinds[kind] = isSupported
+        return isSupported
     }
 
     private func extract(

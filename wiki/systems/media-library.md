@@ -111,7 +111,7 @@ not entered in any library
 - `LocalMediaLibraryIndexer.start()` is one-shot: registers/repairs bookmarks,
   acquires each local folder, installs the monitor and publishes, then starts the
   rescan of every library **without waiting for it** (`waitForStartupScan()` waits).
-  Folders, Media and the coordinator's first refresh all call `start()`; awaiting
+  Folders and Media call `start()`, and a second caller waits for the first; awaiting
   the scans let one stuck file on an external drive keep the Mac on "Sync off"
   with no folders (2026-11-21).
 - Adding an arbitrary local folder (`addFolders`) is macOS-only. On iOS, that
@@ -119,10 +119,19 @@ not entered in any library
   `ManagedFolderRoot`; this makes a share-key join browsable without offering
   local-only ingestion. The initial scan runs when the binding is created, and
   later scans follow a `syncing` → `idle` event.
-- Every load reads the whole index, which takes seconds in a large library. On the Mac, several
-  folders added together load it once, publish once, and are scanned afterwards without making
-  the caller wait (DEC-0048). `loadedLibraries()` gives the libraries without a load; the sync
-  refresh uses it and loads only when the set of folders changed.
+- The indexer keeps the index in memory and is its only writer
+  ([DEC-0053](../decisions/DEC-0053-media-index-read-once.md)). It reads the libraries once and a
+  library's rows once, when its folder is registered. A scan compares its result with those rows
+  and saves only the difference (`updateMediaIndex`); a failed save makes it read that library
+  again. Positions are written by the player, so each refresh reads the few played rows
+  (`loadPlayedItems()`). Never write `libraries` or `media_items` from elsewhere.
+- `hasStarted()` tells the coordinator whether the index is loaded, so its first refresh shows the
+  folders without waiting and settles the library bindings in one more refresh.
+- On the Mac, several folders added together are scanned afterwards without making the caller
+  wait (DEC-0048).
+- State streams keep only the newest state, so a busy view skips to the latest one.
+- The scanner remembers for each type and extension whether it is media, so
+  `MediaMetadataExtracting.supports` must not depend on anything else about the file.
 - Concurrent adds of one root share a single in-progress add, so a join and the
   coordinator's library binding cannot create two libraries. `start()` removes
   duplicate rows for one root, keeping the one bound to the sync folder and moving
@@ -132,6 +141,8 @@ not entered in any library
   ([DEC-0028](../decisions/DEC-0028-svg-read-only-image-mode.md)).
 - Rescans are coalesced, set a per-library status (`Up to date`, `Scanning…`,
   `Folder unavailable`, `Scan failed`), and always release access afterwards.
+- The FSEvents stream holds the monitor weakly, so an event that arrives while the monitor goes
+  away cannot crash the app.
 - FSEvents latency is 1.0 s and notifications are trailing-debounced by 1.0 s;
   paths route to the owning library by exact root or `root + "/"` prefix.
 - Library bookmarks are read-only security-scoped. Access is reference-counted,
@@ -141,7 +152,7 @@ not entered in any library
   accessed through `startAccessingSecurityScopedResource`.
 - iOS moves the app container on updates and reinstalls. Library roots and media
   `localURL`s saved inside an earlier container are rebased onto the current
-  one whenever the database snapshot is read
+  one whenever rows are read from the database
   ([DEC-0021](../decisions/DEC-0021-ios-foreground-lifecycle-and-container-paths.md)).
   macOS paths pass through unchanged. User-facing labels on iOS read
   "On this device › Documents/…" or show only the folder name, never the
@@ -267,8 +278,8 @@ uses `isAvailableLocally` while excluding demo content. It is a browsing filter,
 not a storage policy. File availability remains based on the catalogue record.
 
 `AppContainer` shares one `MediaPreviewCache` actor between the indexer and
-Library UI. Every database catalogue reload supplies all indexed items to the
-cache. An enabled library-folder generates previews for every local video,
+Library UI. The indexer supplies all indexed items to the cache whenever they
+change. An enabled library-folder generates previews for every local video,
 independently of which rows the UI displays. The folder preference defaults off.
 The worker uses reference-counted security-scoped access, checks source size and
 modification time before/after extraction, and rejects paths outside that root.

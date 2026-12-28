@@ -10,6 +10,11 @@ protocol LibraryFileMonitoring: AnyObject, Sendable {
 import CoreServices
 
 final class FSEventsLibraryFileMonitor: LibraryFileMonitoring, @unchecked Sendable {
+    private final class WeakBox {
+        weak var monitor: FSEventsLibraryFileMonitor?
+        init(_ monitor: FSEventsLibraryFileMonitor) { self.monitor = monitor }
+    }
+
     private let queue = DispatchQueue(label: "com.steolepanda.mississipeer.library-monitor")
     private var stream: FSEventStreamRef?
     private var roots: [UUID: URL] = [:]
@@ -45,11 +50,18 @@ final class FSEventsLibraryFileMonitor: LibraryFileMonitoring, @unchecked Sendab
         stopStream()
         guard !roots.isEmpty else { return }
 
+        // The stream owns the box. An event can arrive on the queue while the
+        // last reference to the monitor goes away on another thread.
+        let box = WeakBox(self)
         var context = FSEventStreamContext(
             version: 0,
-            info: Unmanaged.passUnretained(self).toOpaque(),
-            retain: nil,
-            release: nil,
+            info: Unmanaged.passUnretained(box).toOpaque(),
+            retain: { info in
+                info.map { UnsafeRawPointer(Unmanaged<WeakBox>.fromOpaque($0).retain().toOpaque()) }
+            },
+            release: { info in
+                if let info { Unmanaged<WeakBox>.fromOpaque(info).release() }
+            },
             copyDescription: nil
         )
         let paths = roots.values.map(\.path) as CFArray
@@ -62,8 +74,8 @@ final class FSEventsLibraryFileMonitor: LibraryFileMonitoring, @unchecked Sendab
         stream = FSEventStreamCreate(
             nil,
             { _, info, count, eventPaths, _, _ in
-                guard let info else { return }
-                let monitor = Unmanaged<FSEventsLibraryFileMonitor>.fromOpaque(info).takeUnretainedValue()
+                guard let info,
+                      let monitor = Unmanaged<WeakBox>.fromOpaque(info).takeUnretainedValue().monitor else { return }
                 let array = unsafeBitCast(eventPaths, to: NSArray.self) as? [String] ?? []
                 monitor.receive(paths: Array(array.prefix(count)))
             },
@@ -73,6 +85,7 @@ final class FSEventsLibraryFileMonitor: LibraryFileMonitoring, @unchecked Sendab
             1.0,
             flags
         )
+        withExtendedLifetime(box) {}
         if let stream {
             FSEventStreamSetDispatchQueue(stream, queue)
             FSEventStreamStart(stream)

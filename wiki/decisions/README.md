@@ -80,3 +80,11 @@ evidence instead.
 | DEC-0049 | accepted | 2026-12-25 | [Project folders carry a copy of their Git history](DEC-0049-git-history-copies.md) |
 | DEC-0050 | accepted | 2026-12-26 | [The Mac beta updates itself with Sparkle, from a signed feed on GitHub](DEC-0050-mac-app-updates.md) |
 | DEC-0051 | accepted | 2026-12-26 | [Export a color group to one file, and import it on another device](DEC-0051-export-a-group-to-a-file.md) |
+| DEC-0052 | accepted | 2026-12-28 | [The Mac Dock icon can show the sync state and transfer speeds](DEC-0052-dock-icon-status.md) |
+| DEC-0053 | accepted | 2026-12-28 | [The media index is read once, and a scan writes only what changed](DEC-0053-media-index-read-once.md) |
+| DEC-0054 | accepted | 2026-12-28 | [A folder on a drive that is not connected is not a problem](DEC-0054-unplugged-drives.md) |
+| DEC-0055 | accepted | 2026-12-28 | [Two versions of a file are compared and settled in the app](DEC-0055-compare-two-versions.md) |
+| DEC-0056 | accepted | 2026-12-28 | [A Mac keeps files that another device replaced or deleted](DEC-0056-keep-old-versions.md) |
+| DEC-0057 | accepted | 2026-12-28 | [A list of recent changes, kept on this Mac](DEC-0057-recent-changes.md) |
+| DEC-0058 | accepted | 2026-12-28 | [Four kinds of Mac notifications](DEC-0058-notifications.md) |
+| DEC-0059 | accepted | 2026-12-28 | [A menu bar icon with a small panel](DEC-0059-menu-bar-icon.md) |

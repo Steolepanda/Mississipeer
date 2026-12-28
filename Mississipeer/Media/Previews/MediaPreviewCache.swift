@@ -77,9 +77,12 @@ actor MediaPreviewCache {
             guard let item = self.items[id], isEnabled(item) else { return false }
             return Self.key(for: item) == key
         }
-        let currentKeys = Set(self.items.values.map(Self.key))
-        attemptedKeys.formIntersection(currentKeys)
-        suppressedKeys.formIntersection(currentKeys)
+        // Each key is a hash, so none is made while there is nothing to forget.
+        if !attemptedKeys.isEmpty || !suppressedKeys.isEmpty {
+            let currentKeys = Set(self.items.values.map(Self.key))
+            attemptedKeys.formIntersection(currentKeys)
+            suppressedKeys.formIntersection(currentKeys)
+        }
         discoverCachedPreviews()
         schedule()
         publish()
@@ -162,9 +165,10 @@ actor MediaPreviewCache {
     }
 
     private func nextItem() -> MediaItem? {
-        items.values.sorted { $0.id.uuidString < $1.id.uuidString }.first {
+        guard !state.enabledLibraryIDs.isEmpty else { return nil }
+        return items.values.filter(isEnabled).sorted { $0.id.uuidString < $1.id.uuidString }.first {
             let key = Self.key(for: $0)
-            return isEnabled($0) && state.readyKeys[$0.id] != key
+            return state.readyKeys[$0.id] != key
                 && !attemptedKeys.contains(key) && !suppressedKeys.contains(key)
         }
     }

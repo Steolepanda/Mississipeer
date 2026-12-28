@@ -6,6 +6,48 @@ All notable changes to Mississipeer. Detailed verification history lives in
 The format follows Keep a Changelog; the project is pre-1.0 and phases are named
 explicitly rather than by semantic version.
 
+## Unreleased — Seven everyday improvements for the Mac (2026-12-28)
+
+- **Changed:** build number 5, for v0.2.0-beta.5
+  ([release notes](../../docs/release-notes/0.2.0-beta.5.md)).
+- **New:** **Compare Versions…** shows two versions of a file side by side, with **Keep This One**
+  and **Keep Both** ([DEC-0055](../decisions/DEC-0055-compare-two-versions.md)).
+- **New:** a menu bar icon with the state, speeds, Pause All and the last changes
+  ([DEC-0059](../decisions/DEC-0059-menu-bar-icon.md)).
+- **New:** notifications for two versions, a folder that stops syncing, an offered folder and a
+  large finished download ([DEC-0058](../decisions/DEC-0058-notifications.md)).
+- **New:** ⌘1 Folders, ⌘2 Media, ⌘F search, ⌘K enter a key, and Add Folder… (⌘O) in the File menu.
+- **New:** **Recent Changes** lists what arrived, changed or was deleted, and from which device
+  ([DEC-0057](../decisions/DEC-0057-recent-changes.md)).
+- **New:** files that another device replaces or deletes are kept for 30 days and can be restored
+  ([DEC-0056](../decisions/DEC-0056-keep-old-versions.md)). On by default; uses disk space.
+- **Changed:** a folder on an unplugged drive reads **Drive not connected** and no longer needs
+  attention ([DEC-0054](../decisions/DEC-0054-unplugged-drives.md)).
+- **Fixed:** a possible crash when the file watcher went away while files changed.
+- Checks: evidence.
+
+## Unreleased — Settings shortcut (2026-12-28)
+
+- **New (Mac):** **Mississipeer → Settings…** (⌘,) goes to Settings, and opens a window first if
+  none is open. It does nothing while a sheet is open, so that what you typed there is not lost.
+
+## Unreleased — Media index launch cost (2026-12-28)
+
+- **Fixed:** with many folders the app used several processor cores for minutes after launch,
+  because it read the whole media index again for every folder. It now reads it once and saves
+  only what changed: 17 s of CPU instead of 440 s with 69 folders and 147,535 files
+  ([DEC-0053](../decisions/DEC-0053-media-index-read-once.md),
+  evidence).
+- **Fixed:** Folders no longer says "Sync off" and "Add your first folder" while the media index
+  loads.
+
+## Unreleased — Dock icon status and activity (2026-12-28)
+
+- **New (Mac):** Settings → **Dock Icon**. The icon can turn green, orange, gray or red with the
+  sync state, and show a graph of download and upload speeds. Off by default. An unplugged drive
+  or SD card is not shown as a problem ([DEC-0052](../decisions/DEC-0052-dock-icon-status.md),
+  evidence).
+
 ## Unreleased — Export a group to a file (2026-12-26)
 
 - **New (Mac, iPhone, iPad):** export a color group, or all folders, to one `.mississipeer`

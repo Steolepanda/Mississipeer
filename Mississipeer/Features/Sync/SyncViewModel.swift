@@ -128,19 +128,22 @@ final class SyncViewModel: ObservableObject {
         return resolved
     }
 
+    /// The folders come first: reading and scanning a large media index takes
+    /// a while, and Folders must not say "Sync off" until that is done.
     func load() async {
+        if updatesTask == nil {
+            updatesTask = Task { [weak self] in
+                guard let self else { return }
+                let stream = await engine.updates()
+                // The coordinator republishes after every refresh, often with
+                // nothing changed; each assignment redraws every view observing
+                // this model, so identical snapshots are dropped.
+                for await value in stream where !Task.isCancelled && value != snapshot { snapshot = value }
+            }
+        }
+        snapshot = await engine.snapshot()
         await indexer.start()
         libraryState = await indexer.currentState()
-        snapshot = await engine.snapshot()
-        guard updatesTask == nil else { return }
-        updatesTask = Task { [weak self] in
-            guard let self else { return }
-            let stream = await engine.updates()
-            // The coordinator republishes after every refresh, often with
-            // nothing changed; each assignment redraws every view observing
-            // this model, so identical snapshots are dropped.
-            for await value in stream where !Task.isCancelled && value != snapshot { snapshot = value }
-        }
         guard libraryUpdatesTask == nil else { return }
         libraryUpdatesTask = Task { [weak self] in
             guard let self else { return }
@@ -299,13 +302,8 @@ final class SyncViewModel: ObservableObject {
         if paused == folders.count { return paused == 1 ? "Folder paused" : "All \(paused) folders paused" }
         let active = folders.filter { !$0.isPaused }
         let syncing = active.filter { $0.health == .syncing }.count
-        let attention = active.filter { folder in
-            if folder.conflictCount > 0 { return true }
-            switch folder.health {
-            case .needsAttention, .unavailable, .stale: return true
-            default: return false
-            }
-        }.count
+        let attention = active.filter(\.needsAttention).count
+        let unplugged = active.filter(\.isDriveDisconnected).count
         let lead: String
         if attention > 0 {
             lead = attention == 1 ? "1 folder needs attention" : "\(attention) folders need attention"
@@ -314,7 +312,8 @@ final class SyncViewModel: ObservableObject {
         } else {
             lead = "Up to date"
         }
-        let notes = (held > 0 ? ["\(held) waiting for an agent"] : []) + (paused > 0 ? ["\(paused) paused"] : [])
+        let notes = (unplugged > 0 ? ["\(unplugged) on drives that are not connected"] : [])
+            + (held > 0 ? ["\(held) waiting for an agent"] : []) + (paused > 0 ? ["\(paused) paused"] : [])
         return ([lead] + notes).joined(separator: " · ")
     }
 
@@ -334,6 +333,11 @@ final class SyncViewModel: ObservableObject {
         snapshot = await engine.snapshot()
         errorMessage = failures == 0 ? nil
             : "\(failures) of \(targets.count) folders could not be \(paused ? "paused" : "resumed"). Check background sync and try again."
+    }
+
+    /// Changes in the folders this window may show (DEC-0033).
+    func recentChanges() async -> [SyncChange] {
+        SyncChange.visible(await controller.recentChanges(), in: snapshot)
     }
 
     func rescan(_ folder: SyncFolder) async {

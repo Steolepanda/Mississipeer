@@ -38,8 +38,10 @@ playback state, and a versioned JSON sync configuration shared with the helper.
   `did_remove_demo_content` performs a one-time purge of demo libraries,
   devices, playlists, and downloads while leaving real libraries intact.
 - All writes run in `BEGIN IMMEDIATE` transactions with rollback on error.
-  `replaceMediaIndex` preserves prior playback position and last-played time and
-  removes rows no longer retained. `saveSnapshot` (delete-and-rewrite of all
+  `updateMediaIndex` writes only the rows a scan changed, preserves prior playback
+  position and last-played time and removes rows whose files are gone
+  ([DEC-0053](../decisions/DEC-0053-media-index-read-once.md)); `replaceMediaIndex` is
+  the same for a full list. `saveSnapshot` (delete-and-rewrite of all
   tables) is test-only; the shipping app does not call it.
 - Playlist CRUD uses targeted `loadPlaylists`, `upsertPlaylist`, and
   `deletePlaylist` actor methods. SQLite updates only the auxiliary snapshot
@@ -142,6 +144,7 @@ not configuration or media database rows; see [agent-sync.md](agent-sync.md).
 | `Sync/daemon-settings.json`, `Sync/Syncthing/` | Helper-owned daemon home |
 | `Sync/Control/manifests/` | Signed peer manifests |
 | `Sync/accepted-manifest-sequences.json` | Replay high-water marks |
+| `Sync/recent-changes.json` | `0600`, newest 500 changes, Mac only (DEC-0057) |
 | `Sync/AgentRevisions/` | Mac CLI private checkpoints; `0700` directory, `0600` token files |
 | `Offline Media/` | Unwired download destination |
 
@@ -188,6 +191,7 @@ unchanged until the next ordinary save. macOS paths are not affected.
 
 ## Tests
 
+- `MediaIndexLoadTests` — rows read and written per launch and per rescan, missing folders.
 - `MississipeerTests` — seed-once, demo purge, atomic index replacement with
   playback preservation, checkpoint/catalog update.
 - `PlayerMediaFeatureTests` — playlist create/edit/delete, reopen/device

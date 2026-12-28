@@ -119,7 +119,7 @@ final class FolderBatchTests: XCTestCase {
         let more = try make((0..<12).map { "More \($0)/Track.mp3" })
         _ = await coordinator.addFolders((0..<12).map { FolderAddition(url: more.appendingPathComponent("More \($0)")) })
         let batchLoads = await database.loads
-        XCTAssertLessThanOrEqual(batchLoads, 6)
+        XCTAssertEqual(batchLoads, 0, "The libraries are read once, at the start")
     }
 
     func testFailuresAreSummedUpInPlainWords() {
@@ -220,13 +220,16 @@ private actor CountingDatabase: AppDatabase {
     private(set) var loads = 0
     func reset() { loads = 0 }
     func loadSnapshot() async throws -> AppSnapshot { loads += 1; return try await base.loadSnapshot() }
+    func loadLibraries() async throws -> [Library] { loads += 1; return try await base.loadLibraries() }
+    func loadMediaItems(libraryID: UUID) async throws -> [MediaItem] { try await base.loadMediaItems(libraryID: libraryID) }
+    func loadPlayedItems() async throws -> [MediaItem] { try await base.loadPlayedItems() }
     func saveSnapshot(_ snapshot: AppSnapshot) async throws { try await base.saveSnapshot(snapshot) }
     func loadPlaylists() async throws -> [Playlist] { try await base.loadPlaylists() }
     func upsertPlaylist(_ playlist: Playlist) async throws { try await base.upsertPlaylist(playlist) }
     func deletePlaylist(id: UUID) async throws { try await base.deletePlaylist(id: id) }
     func upsertLibrary(_ library: Library) async throws { try await base.upsertLibrary(library) }
-    func replaceMediaIndex(for library: Library, with mediaItems: [MediaItem]) async throws {
-        try await base.replaceMediaIndex(for: library, with: mediaItems)
+    func updateMediaIndex(for library: Library, changed: [MediaItem], removed: Set<UUID>) async throws {
+        try await base.updateMediaIndex(for: library, changed: changed, removed: removed)
     }
     func removeLibrary(id: UUID) async throws { try await base.removeLibrary(id: id) }
     func playbackState(for mediaItemID: UUID) async throws -> PlaybackState? { try await base.playbackState(for: mediaItemID) }

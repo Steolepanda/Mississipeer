@@ -107,6 +107,8 @@ extension SyncthingCoordinator {
             guard generation == snapshotGeneration else { return }
             try await reconcileDevices(configuration, existing: base.2)
             guard generation == snapshotGeneration else { return }
+            await reconcileOldVersions(configuration, engineRestarted: becameRunning)
+            guard generation == snapshotGeneration else { return }
             try await reconcileFolders(configuration, existing: base.3, localDeviceID: base.0.myID)
             guard generation == snapshotGeneration else { return }
             await announceColors(
@@ -199,7 +201,8 @@ extension SyncthingCoordinator {
                     activity: activity,
                     project: record.project,
                     agentHold: holding.isEmpty ? nil : SyncFolderAgentHold(agents: holding, isPausedByOwner: record.isPaused),
-                    groupID: record.groupID
+                    groupID: record.groupID,
+                    isDriveDisconnected: DriveConnection.isDisconnected(record.localURL)
                 ))
             }
             activityTracker.finishRefresh()
@@ -569,17 +572,36 @@ extension SyncthingCoordinator {
     }
 }
 
+/// Tells a folder on an unplugged drive from one that is missing (DEC-0054).
+enum DriveConnection {
+    /// The volume a path is on, for paths under /Volumes.
+    static func volumePath(of url: URL?) -> String? {
+        guard let parts = url?.pathComponents, parts.count > 2, parts[1] == "Volumes" else { return nil }
+        return "/Volumes/\(parts[2])"
+    }
+
+    static func isDisconnected(_ url: URL?) -> Bool {
+        guard let url, let volume = volumePath(of: url), !FileManager.default.fileExists(atPath: url.path) else { return false }
+        return !isMountPoint(volume)
+    }
+
+    /// An unplugged drive can leave its empty directory behind, so existing is not enough.
+    static func isMountPoint(_ path: String) -> Bool {
+        var item = stat()
+        var parent = stat()
+        guard lstat(path, &item) == 0 else { return false }
+        // The startup disk is a link to "/".
+        if item.st_mode & S_IFMT == S_IFLNK { return true }
+        return lstat((path as NSString).deletingLastPathComponent, &parent) == 0 && item.st_dev != parent.st_dev
+    }
+}
+
 enum SyncStatusReducer {
     static func reduce(folders: [SyncFolder], devices: [PairedDevice]) -> SyncStatus {
-        if let issue = folders.first(where: {
-            if case .needsAttention = $0.health { return true }
-            if case .unavailable = $0.health { return true }
-            if case .stale = $0.health { return true }
-            return $0.conflictCount > 0
-        }) {
+        if let issue = folders.first(where: \.needsAttention) {
             return .failed(message: issue.conflictCount > 0 ? "Two versions found" : issue.health.label)
         }
-        if let syncing = folders.first(where: { $0.progress < 0.999 && !$0.isPaused }) {
+        if let syncing = folders.first(where: { $0.progress < 0.999 && !$0.isPaused && !$0.isDriveDisconnected }) {
             return .syncing(progress: syncing.progress)
         }
         if let offline = devices.first(where: { $0.connectionState == .offline }) {

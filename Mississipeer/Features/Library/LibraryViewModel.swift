@@ -120,7 +120,7 @@ final class LibraryViewModel: ObservableObject {
                 guard let self else { return }
                 let stream = await engine.updates()
                 for await value in stream where !Task.isCancelled {
-                    let changed = Self.registrationKey(value) != Self.registrationKey(snapshot)
+                    let changed = value.mediaRegistrationKey != snapshot.mediaRegistrationKey
                     snapshot = value
                     if changed { apply() }
                 }
@@ -153,12 +153,6 @@ final class LibraryViewModel: ObservableObject {
         if errorMessage != error { errorMessage = error }
     }
 
-    /// What `MediaLibraryState.registered(in:)` reads from a snapshot.
-    private static func registrationKey(_ snapshot: SyncSnapshot) -> [String] {
-        snapshot.folders.filter { !$0.isRemoteOnly && !$0.isLocalOnly }.map {
-            "\($0.libraryID?.uuidString ?? "-")|\($0.localURL?.standardizedFileURL.path ?? "-")"
-        }
-    }
     private func matchesAvailability(_ item: MediaItem) -> Bool {
         switch availability {
         case .all: true

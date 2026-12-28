@@ -14,7 +14,7 @@ private enum FolderImportRequest {
 }
 
 private enum SyncFolderFilter: String, CaseIterable, Identifiable {
-    case all = "All", syncing = "Syncing", attention = "Needs Attention", paused = "Paused", remote = "On Other Devices"
+    case all = "All", syncing = "Syncing", attention = "Needs Attention", paused = "Paused", remote = "On Other Devices", changes = "Recent Changes"
     var id: Self { self }
 }
 
@@ -45,6 +45,10 @@ struct MacSyncFoldersView: View {
     @State private var folderToMakePrivate: SyncFolder?
     @State private var folderToClear: SyncFolder?
     @State private var projectFolder: SyncFolder?
+    @State private var conflictFolder: SyncFolder?
+    @State private var oldVersionsFolder: SyncFolder?
+    /// A folder to show once the list has loaded.
+    @State private var folderToShow: (id: UUID, conflicts: Bool)?
     @State private var groupFilter: SyncFolderGroupFilter = .all
     @State private var isEditingGroups = false
     @State private var dropTargetSection: String?
@@ -98,6 +102,7 @@ struct MacSyncFoldersView: View {
         .onChange(of: viewModel.snapshot) { _ in
             // A disconnected folder closes its browser.
             if browsingFolderID != nil, browsingFolder == nil { browsingFolderID = nil }
+            showRequestedFolder()
             Task { await reloadSharesAndResolveQueuedShare() }
         }
         .onChange(of: addAction) { _ in consumeAddAction() }
@@ -228,6 +233,15 @@ struct MacSyncFoldersView: View {
                 onClose: { projectFolder = nil }
             )
         }
+        .sheet(item: $conflictFolder) { folder in
+            FolderConflictsView(
+                folder: folder, deviceName: { deviceName(shortID: $0) },
+                onChanged: { Task { await viewModel.rescan(folder) } }, onClose: { conflictFolder = nil }
+            )
+        }
+        .sheet(item: $oldVersionsFolder) { folder in
+            OldVersionsView(folder: folder, onChanged: { Task { await viewModel.rescan(folder) } }, onClose: { oldVersionsFolder = nil })
+        }
         .sheet(item: $peerListFolder) { folder in
             FolderPeerListView(viewModel: viewModel, folderID: folder.id) { peerListFolder = nil }
         }
@@ -269,14 +283,18 @@ struct MacSyncFoldersView: View {
         VStack(spacing: 0) {
             filterBar
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    serviceBanner
-                    pendingSection
-                    folderSection
+            if filter == .changes {
+                RecentChangesView(viewModel: viewModel, searchText: searchText, onShowOldVersions: { oldVersionsFolder = $0 })
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        serviceBanner
+                        pendingSection
+                        folderSection
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
             Divider()
             statusBar
@@ -462,7 +480,30 @@ struct MacSyncFoldersView: View {
         case .enterKey(let text):
             shareKeyText = text
             isShowingShareKey = true
+        case .showRecentChanges:
+            closeBrowser()
+            filter = .changes
+        case let .showFolder(id, conflicts):
+            folderToShow = (id, conflicts)
+            showRequestedFolder()
         }
+    }
+
+    private func showRequestedFolder() {
+        guard let request = folderToShow,
+              let folder = viewModel.snapshot.folders.first(where: { $0.id == request.id }) else { return }
+        folderToShow = nil
+        closeBrowser()
+        filter = .all
+        groupFilter = .all
+        selectedRowID = folder.id
+        if request.conflicts { conflictFolder = folder } else { detailFolder = folder }
+    }
+
+    private func deviceName(shortID: String) -> String? {
+        if viewModel.snapshot.localSyncthingDeviceID?.hasPrefix(shortID) == true { return "this Mac" }
+        return viewModel.snapshot.devices.first { $0.syncthingDeviceID?.hasPrefix(shortID) == true }?.name
+            ?? viewModel.snapshot.provisionalShareDevices.first { $0.syncthingDeviceID.hasPrefix(shortID) }?.name
     }
 
     private func presentFolderImporter(for request: FolderImportRequest) {
@@ -685,11 +726,10 @@ struct MacSyncFoldersView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Label(statusText(row), systemImage: healthSymbol(folder))
+            statusLabel(row)
                 .foregroundStyle(isSelected ? Color.white : healthTint(folder))
                 .lineLimit(1)
                 .frame(width: 210, alignment: .leading)
-                .help(healthLabel(folder))
             if !compactLayout {
                 peerButton(row) {
                     HStack(spacing: 6) {
@@ -754,10 +794,27 @@ struct MacSyncFoldersView: View {
         }
     }
 
+    /// "Two versions found" opens the comparison.
+    @ViewBuilder private func statusLabel(_ row: UnifiedSyncFolderRow) -> some View {
+        let label = Label(statusText(row), systemImage: healthSymbol(row.folder))
+        if canCompare(row.folder), !row.folder.isPaused {
+            Button { conflictFolder = row.folder } label: { label.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .help("Compare the versions and choose one")
+        } else {
+            label.help(healthLabel(row.folder))
+        }
+    }
+
+    private func canCompare(_ folder: SyncFolder) -> Bool {
+        folder.conflictCount > 0 && !folder.isRemoteOnly && folder.localURL != nil
+    }
+
     private func statusText(_ row: UnifiedSyncFolderRow) -> String {
         let folder = row.folder
         if row.isRemoteOnly { return "Not on this Mac" }
         if let hold = folder.agentHold, !hold.isPausedByOwner { return hold.label }
+        if folder.isDriveDisconnected { return "Drive not connected" }
         if folder.isPaused { return "Paused" }
         if folder.conflictCount > 0 { return "Two versions found (\(folder.conflictCount))" }
         if folder.activity.isActive {
@@ -801,9 +858,8 @@ struct MacSyncFoldersView: View {
             case .syncing: return folder.health == .syncing
             case .paused: return folder.isPaused
             case .remote: return row.isRemoteOnly
-            case .attention:
-                if folder.conflictCount > 0 { return true }
-                switch folder.health { case .needsAttention, .unavailable, .stale: return true; default: return false }
+            case .attention: return folder.needsAttention
+            case .changes: return false
             }
         }
     }
@@ -857,7 +913,12 @@ struct MacSyncFoldersView: View {
                 DisclosureGroup("Folder location") { Text(URL.path).textSelection(.enabled).font(.caption) }
             }
             if folder.conflictCount > 0 {
-                Label("Two versions found. Reveal the folder to compare the conflict copies; no files are automatically removed.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                HStack {
+                    Label("Two versions found. No files are removed until you choose.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    if canCompare(folder) {
+                        Button("Compare Versions…") { detailFolder = nil; conflictFolder = folder }
+                    }
+                }
             }
             if !row.isRemoteOnly {
                 HStack {
@@ -917,6 +978,12 @@ struct MacSyncFoldersView: View {
             Button("Rescan") { Task { await viewModel.rescan(folder) } }
             if let URL = folder.localURL {
                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL]) }
+            }
+            if canCompare(folder) {
+                Button("Compare Versions…") { detailFolder = nil; conflictFolder = folder }
+            }
+            if folder.localURL != nil, !folder.isDriveDisconnected {
+                Button("Old Versions…") { detailFolder = nil; oldVersionsFolder = folder }
             }
             FolderGroupMenu(
                 folder: folder,
@@ -1023,15 +1090,19 @@ struct MacSyncFoldersView: View {
         return text + " Selective sync cannot be turned back on for this folder yet."
     }
 
-    private func healthLabel(_ folder: SyncFolder) -> String { folder.conflictCount > 0 ? "Two versions found" : folder.health.label }
+    private func healthLabel(_ folder: SyncFolder) -> String {
+        if folder.isDriveDisconnected { return "The drive or card with this folder is not connected" }
+        return folder.conflictCount > 0 ? "Two versions found" : folder.health.label
+    }
     private func healthSymbol(_ folder: SyncFolder) -> String {
         if folder.agentHold?.isPausedByOwner == false { return "hourglass" }
+        if folder.isDriveDisconnected { return "externaldrive.badge.xmark" }
         if folder.isPaused { return "pause.circle" }
         if folder.conflictCount > 0 { return "exclamationmark.triangle.fill" }
         switch folder.health { case .healthy: return "checkmark"; case .syncing: return "arrow.triangle.2.circlepath"; case .paused: return "pause.circle.fill"; case .remoteOnly: return "icloud"; default: return "exclamationmark.triangle.fill" }
     }
     private func healthTint(_ folder: SyncFolder) -> Color {
-        if folder.isPaused { return .secondary }
+        if folder.isPaused || folder.isDriveDisconnected { return .secondary }
         if folder.conflictCount > 0 { return .orange }
         switch folder.health { case .healthy: return .green; case .syncing: return .blue; case .remoteOnly: return .secondary; case .paused, .waitingForDevice: return .orange; default: return .red }
     }

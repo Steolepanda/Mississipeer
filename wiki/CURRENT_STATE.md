@@ -1,6 +1,6 @@
 # Current State
 
-> Last reviewed: 2026-12-26 (Group export; Mac app updates; Several folders at once and Git history; Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
+> Last reviewed: 2026-12-28 (Media index launch cost; Dock icon; Group export; Mac app updates; Several folders at once and Git history; Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
 > Supersedes `PROJECT_STATUS.md`. Detailed history lives in
 > [`changelog/CHANGELOG.md`](changelog/CHANGELOG.md) and `evidence/`.
 
@@ -22,17 +22,29 @@ and the next player controls have passed their automated source gate. The checkl
 
 ## What is true now
 
+- **The Mac app compares two versions of a file, keeps old versions, lists recent changes,
+  notifies, and has a menu bar icon** (DEC-0054 to
+  [DEC-0059](decisions/DEC-0059-menu-bar-icon.md),
+  evidence). Installed on this Mac. **Next
+  (owner):** allow notifications when macOS asks, and settle the listed conflicts.
+- **The media index is read once per launch, and Folders does not wait for it**
+  ([DEC-0053](decisions/DEC-0053-media-index-read-once.md),
+  evidence). Measured in the installed Mac app:
+  17 s of CPU after launch instead of 440 s. Not tried on an iPhone or iPad.
+- **The Mac Dock icon can show the sync state and a speed graph**
+  ([DEC-0052](decisions/DEC-0052-dock-icon-status.md),
+  evidence). Off by default. macOS only.
 - **A color group can be exported to one file and imported on another Mac, iPhone or iPad**
   ([DEC-0051](decisions/DEC-0051-export-a-group-to-a-file.md),
   evidence). Passed with two real engines on one Mac, and
   installed on this Mac, the iPhone and the iPad Pro (team-signed build 3 over build 1).
-  **Next (owner):** install it on the other Mac, then import a small group on each device.
-- **v0.2.0-beta.3 (build 3) is public, and later betas reach it through the app** (2026-12-26,
+  **Next (owner):** update the MacBook Air, then import a small group on each device.
+- **v0.2.0-beta.4 (build 4) is public and in the live update feed** (2026-12-26,
   [DEC-0050](decisions/DEC-0050-mac-app-updates.md),
-  evidence). The signed feed is live. Mississipeer itself
-  has not updated itself yet: **next**, watch the update from beta 3 to beta 4 closely
-  ([runbook](../RELEASE-RUNBOOK.md#mac-app-updates)). Team-signed copies on the owner's Macs never
-  use this feed.
+  evidence). It is the first update a beta can install
+  through the app. **Next (owner):** update the MacBook Air from beta 3 and watch it closely
+  ([runbook](../RELEASE-RUNBOOK.md#mac-app-updates)). Team-signed copies on the owner's Macs
+  never use this feed.
 - **Several folders can be added or accepted at once, and projects carry a copy of their Git
   history** ([DEC-0048](decisions/DEC-0048-several-folders-at-once.md),
   [DEC-0049](decisions/DEC-0049-git-history-copies.md),

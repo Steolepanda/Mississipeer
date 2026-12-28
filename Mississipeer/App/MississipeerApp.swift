@@ -5,16 +5,22 @@ struct MississipeerApp: App {
     @StateObject private var container = AppContainer()
     #if os(macOS)
     @StateObject private var updater = AppUpdater()
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
     #endif
     #if os(iOS)
     /// Lets the full-screen video player turn the interface sideways.
     @UIApplicationDelegateAdaptor(MississipeerAppDelegate.self) private var appDelegate
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @AppStorage(MenuBarIcon.defaultsKey) private var showsMenuBarIcon = true
+    #endif
     @AppStorage("appAppearance") private var appearance: AppAppearance = .system
 
+    private static let mainWindowID = "main"
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.mainWindowID) {
             let content = RootView()
                 .environmentObject(container)
                 .environment(\.privateModeLock, container.privateMode)
@@ -40,6 +46,7 @@ struct MississipeerApp: App {
         #if os(macOS)
         .defaultSize(width: 1_180, height: 760)
         .commands {
+            MainWindowCommands(container: container, windowID: Self.mainWindowID)
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…", action: updater.checkForUpdates)
                     .disabled(!updater.canCheckForUpdates)
@@ -63,9 +70,25 @@ struct MississipeerApp: App {
             }
         }
         #endif
+
+        #if os(macOS)
+        MenuBarExtra(isInserted: Binding(
+            get: { showsMenuBarIcon && MenuBarIcon.isAvailable }, set: { showsMenuBarIcon = $0 }
+        )) {
+            MenuBarPanel(container: container)
+        } label: {
+            MenuBarLabel()
+        }
+        .menuBarExtraStyle(.window)
+        #endif
     }
 
     private func applyInitialScenePhase() async {
+        #if os(macOS)
+        DockIconController.shared.start(engine: container.alwaysLockedSyncEngine)
+        SyncNotifier.shared.start(engine: container.alwaysLockedSyncEngine)
+        DriveObserver.shared.start(controller: container.syncthingController)
+        #endif
         guard let foreground = ApplicationScenePolicy.foregroundIntent(for: scenePhase) else { return }
         await container.setApplicationActive(foreground)
     }

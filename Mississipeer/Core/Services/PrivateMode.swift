@@ -199,6 +199,9 @@ actor PrivacyFilteredSyncEngine: SyncEngineProtocol {
 
     func synchronize() async throws { try await base.synchronize() }
 
+    /// Totals for all folders together, like the download speed in a snapshot.
+    func transferTotals() async -> TransferTotals? { await base.transferTotals() }
+
     func updates() async -> AsyncStream<SyncSnapshot> {
         let base = self.base
         let lock = self.lock

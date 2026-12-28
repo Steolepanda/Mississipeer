@@ -211,6 +211,19 @@ struct SyncFolder: Identifiable, Codable, Hashable, Sendable {
     var agentHold: SyncFolderAgentHold?
     /// The color group the folder is listed under (DEC-0042).
     var groupID: UUID?
+    /// The folder is on a drive or card that is not connected now. That is not a
+    /// problem: it syncs again once the drive is back (DEC-0054).
+    var isDriveDisconnected = false
+
+    /// Something the owner should look at.
+    var needsAttention: Bool {
+        if conflictCount > 0 { return true }
+        switch health {
+        case .needsAttention, .stale: return true
+        case .unavailable: return !isDriveDisconnected
+        default: return false
+        }
+    }
 }
 
 /// A named color that folders are organised by, like a Transmission group

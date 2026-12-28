@@ -85,8 +85,11 @@ final class PlayerViewModel: ObservableObject {
                 guard let self else { return }
                 let stream = await indexer.updates()
                 for await value in stream where !Task.isCancelled {
+                    // Most updates during a scan change only a library's status.
+                    let changed = value.mediaItems != libraryState.mediaItems
+                        || value.libraries.map(\.id) != libraryState.libraries.map(\.id)
                     libraryState = value
-                    await apply()
+                    if changed { await apply() }
                 }
             }
         }
@@ -95,8 +98,9 @@ final class PlayerViewModel: ObservableObject {
                 guard let self else { return }
                 let stream = await engine.updates()
                 for await value in stream where !Task.isCancelled {
+                    let changed = value.mediaRegistrationKey != snapshot.mediaRegistrationKey
                     snapshot = value
-                    await apply()
+                    if changed { await apply() }
                 }
             }
             snapshot = await engine.snapshot()

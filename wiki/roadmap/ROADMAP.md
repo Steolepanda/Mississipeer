@@ -137,7 +137,7 @@ once the V1 checklist is complete; see
 - **V2:** syncing resume positions between devices (stop on the Mac, continue
   on the iPhone), and syncing playlists. Owner's decision, 2026-09-28.
 - Camera backup from iPhone and iPad.
-- Archive / version history (Syncthing file versioning).
+- Archive / version history on iPhone and iPad (built on the Mac, DEC-0056).
 - Encrypted folders stored on untrusted peers.
 - File Provider placeholders in Finder and Files.
 - Other devices; a non-Apple version much later, if ever.

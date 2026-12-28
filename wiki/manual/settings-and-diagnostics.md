@@ -1,5 +1,7 @@
 # Settings and Diagnostics
 
+On a Mac, open Settings from the sidebar, or with **Mississipeer → Settings…** (⌘,).
+
 Settings (formerly Preferences) includes **Add a Folder** and **Run Library Setup Again**, even after
 first-launch setup was skipped. Appearance can follow System or use Light/Dark.
 The Services section reports the actual indexed-file/scan state; the former
@@ -11,11 +13,47 @@ engine explicitly.
 | Section | What it shows |
 | --- | --- |
 | Updates (macOS) | Version, automatic checks and automatic installation; see below |
+| Dock Icon (macOS) | Normal, status color, or status and activity; see below |
 | Libraries | Indexed folders and their scan state |
 | Trusted Devices | Paired Macs, trust state, pause/forget, and **Pair a Trusted Device**. The sidebar **+ → Pair a Device** opens the same pairing sheet. |
 | Sync (macOS) | Sync engine state, **Keep syncing after Mississipeer quits**, Home Hub toggle, and, only when macOS is waiting for login-item approval, **Open Login Items Settings** |
 | Services | Published Syncthing version and service state |
 | Developer Diagnostics | Build channel, device identity state, peer transports, folder completion, conflicts, and **Copy Redacted Diagnostics** |
+
+### Dock Icon (Mac)
+
+- **Normal** is the usual icon, and the default.
+- **Status color** colors the logo and a ring around it.
+- **Status and activity** adds a graph of the last minute: downloads in blue above the line,
+  uploads in purple below it. Right-click the icon for the state and speeds in words.
+
+| Color | Meaning |
+| --- | --- |
+| Green | Everything that can sync now is up to date |
+| Orange | Syncing; the ring fills while this Mac downloads |
+| Gray | Paused, no device online, or files waiting for a device |
+| Red, with an exclamation mark | A folder error, a folder missing from a connected drive, or sync not running for more than a minute |
+
+A folder on a drive or SD card that is not plugged in does not change the color, and neither do
+two versions of a file; Folders still lists both. The normal icon comes back when you quit, even
+if Mississipeer keeps syncing in the background.
+
+### Menu Bar (Mac)
+
+The menu bar icon shows the sync state. Click it for speeds, **Pause All** and the last changed
+files. Private folders never appear there, also while they are unlocked in the window, and
+**Pause All** there leaves them out. Turn it off with **Show Mississipeer in the menu bar**.
+
+### Notifications (Mac)
+
+While Mississipeer is in the background it can tell you about two versions of a file, a folder
+that stops syncing, a folder offered by a device, and a finished download of 500 MB or more. Each
+has a switch. macOS asks for permission the first time. Private folders are never named.
+
+### Old Versions (Mac)
+
+**Keep files that other devices replace or delete** sets how long this Mac keeps files that another device
+replaced or deleted. See [Sync and Devices](sync-and-devices.md).
 
 ### Updates (Mac)
 

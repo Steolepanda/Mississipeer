@@ -80,6 +80,9 @@ defect. Verify against code, not against a previous summary.
   a renewal, 120 s quiet after expiry, hook renewal at most every 60 s (`DEC-0040`). Git
   history copies: first look after 60 s, then every 900 s (`DEC-0049`).
 - App update check: every 86,400 s (`DEC-0050`).
+- Dock icon: speeds every 2 s, only while the option is on; engine down for 60 s is a problem (`DEC-0052`).
+- Recent changes: own 60 s long poll, 500 kept, saved at most every 10 s, read every 2 s while shown
+  (`DEC-0057`). Notifications: a problem after 60 s, checked every 30 s (`DEC-0058`).
 - SQLite `busy_timeout` 5000 ms.
 
 Do not invent new intervals or loosen a timeout without a decision record and a
@@ -137,6 +140,11 @@ test.
   un-ignoring edited files creates conflict copies. `AGENT-SYNC.md` is written, never read.
 - Git history copies (`DEC-0049`): a device writes only below its own ID, a restore never
   replaces Git data or changes a working file, and another device's list is untrusted input.
+- Settling two versions (`DEC-0055`) moves the other file to the Trash or changes nothing; it never
+  deletes, never overwrites, and first checks that both files are as shown. Old versions
+  (`DEC-0056`) are the engine's; a restore never overwrites.
+- The menu bar, Dock icon and notifications read `alwaysLockedSyncEngine`: they never show a private
+  folder, also while unlocked (`DEC-0058`, `DEC-0059`).
 - Export files (`DEC-0051`) carry only ordinary signed share keys, never the identity or the
   private flag. Treat an opened file as input from another device.
 - Default group colors (`DEC-0048`) are only ever appended: the position makes the group's ID.

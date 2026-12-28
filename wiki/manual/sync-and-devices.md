@@ -217,8 +217,34 @@ iPhone or iPad this still needs Mississipeer open.
 - If a peer has not published status for more than 180 seconds, its state is
   shown as stale.
 - Offline edits on two Macs produce a conflict copy. Mississipeer presents
-  **Two versions found** with the affected folder and **Reveal in Finder**.
+  **Two versions found** with the affected folder.
   Nothing is overwritten or deleted automatically.
+- A folder on a drive or card that is unplugged reads **Drive not connected** and is not counted
+  as a problem. It is checked as soon as the drive is back.
+
+### Choose between two versions (Mac)
+
+Click **Two versions found**, or right-click the folder and choose **Compare Versions…**. Text
+files show the parts that differ side by side; other files show a preview.
+
+- **Keep This One** keeps that version. The other one goes to the Trash.
+- **Keep Both** gives the other version a name of its own.
+- **Remove Identical Copies** and **Keep Current for All…** settle many files at once.
+
+On a drive without a Trash the app changes nothing and tells you.
+
+### Get back a deleted or replaced file (Mac)
+
+When another device deletes or replaces a file, this Mac keeps the old one for 30 days.
+Right-click the folder, choose **Old Versions…**, and restore it. A restore never overwrites a
+file. Kept files use space on the same drive; change or turn this off in **Settings → Old Versions**.
+Files you delete on this Mac are not kept here: look in the Trash.
+
+### See what changed (Mac)
+
+**Folders → Recent Changes** lists files that arrived, changed or were deleted, and which device
+did it. Right-click a file to open it or show it in Finder. Changes made while Mississipeer is
+closed are not listed.
 
 ## iPhone and iPad
 

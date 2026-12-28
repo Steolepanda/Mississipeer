@@ -129,7 +129,8 @@ The iOS interaction still needs a physical-device check with acquired media.
   and checkpoints.
   Device-specific route, interruption, background-audio, AirPlay, and lock-screen
   acceptance remains pending.
-- Mac shortcuts: Command-O adds a folder; Space toggles playback; Command-Left
+- Mac shortcuts: Command-1 shows Folders and Command-2 Media; Command-F searches;
+  Command-O adds a folder; Command-K enters a key; Command-Comma opens Settings; Space toggles playback; Command-Left
   skips back 15 seconds; Command-Right skips forward 30 seconds;
   Command-Shift-Left/Right selects previous/next.
 - Settings offers System, Light, and Dark appearance.

@@ -11,7 +11,10 @@ protocol MediaLibraryIndexing: AnyObject {
     /// The libraries as last loaded, without reading every media item again.
     func loadedLibraries() async -> [Library]
     func updates() async -> AsyncStream<MediaLibraryState>
+    /// Returns once the saved index is loaded; the files are scanned afterwards.
     func start() async
+    /// Whether `start()` has finished, for callers that must not wait for it.
+    func hasStarted() async -> Bool
     func addFolders(at URLs: [URL]) async
     func rescan(libraryID: UUID) async
     func rescanAll() async
@@ -27,6 +30,7 @@ protocol MediaLibraryIndexing: AnyObject {
 
 extension MediaLibraryIndexing {
     func loadedLibraries() async -> [Library] { await currentState().libraries }
+    func hasStarted() async -> Bool { true }
     func markOnlineOnly(libraryID: UUID, relativePaths: [String]) async {}
     func relocateLibrary(id: UUID, to rootURL: URL) async {}
 }

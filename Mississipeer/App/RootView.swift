@@ -17,6 +17,11 @@ enum SyncAddAction: Identifiable, Equatable {
     case enterKey(String)
     /// An export file, or nil to choose one (DEC-0051).
     case importFolders(URL?)
+    #if os(macOS)
+    /// Not adding, but arriving the same way: from a notification or the menu bar.
+    case showRecentChanges
+    case showFolder(UUID, conflicts: Bool)
+    #endif
 
     var id: String {
         switch self {
@@ -24,6 +29,10 @@ enum SyncAddAction: Identifiable, Equatable {
         case .addFolders(let URLs): "add-folders:\(URLs.map(\.absoluteString).joined(separator: ","))"
         case .enterKey(let text): "enter-key:\(text)"
         case .importFolders(let URL): "import:\(URL?.absoluteString ?? "picker")"
+        #if os(macOS)
+        case .showRecentChanges: "recent-changes"
+        case let .showFolder(id, conflicts): "show:\(id):\(conflicts)"
+        #endif
         }
     }
 }
@@ -48,9 +57,52 @@ struct RootView: View {
             // Also while the introduction shows: a new Mac may be set up by
             // opening an export file.
             .onOpenURL(perform: open)
+            #if os(macOS)
+            .focusedSceneValue(\.mainWindowCommand, perform)
+            .onAppear {
+                guard let command = container.commandForNextWindow else { return }
+                container.commandForNextWindow = nil
+                perform(command)
+            }
+            #endif
     }
 
+    #if os(macOS)
+    /// Does nothing during the introduction, which has no sections, or while a
+    /// sheet is open, because leaving the section would discard what is in it.
+    private func perform(_ command: MainWindowCommand) {
+        guard syncOnboardingCompleted, NSApp.keyWindow?.sheetParent == nil else { return }
+        switch command {
+        case let .show(section): selectedSection = section
+        case .addFolder: addFolder()
+        case .enterKey: add(.enterKey(""))
+        case .importFile: add(.importFolders(nil))
+        case .pairDevice:
+            selectedSection = .settings
+            pairingRequested = true
+        }
+    }
+
+    private func add(_ action: SyncAddAction) {
+        selectedSection = .folders
+        syncAddAction = action
+    }
+
+    private func show(_ link: MainWindowLink) {
+        guard syncOnboardingCompleted, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else { return }
+        switch link {
+        case .settings: selectedSection = .settings
+        case .folders: selectedSection = .folders
+        case .recentChanges: add(.showRecentChanges)
+        case let .folder(id, conflicts): add(.showFolder(id, conflicts: conflicts))
+        }
+    }
+    #endif
+
     private func open(_ URL: URL) {
+        #if os(macOS)
+        if let link = MainWindowLink(URL) { return show(link) }
+        #endif
         if URL.isFileURL {
             guard URL.pathExtension.lowercased() == FolderExportFile.fileExtension else { return }
             syncAddAction = .importFolders(URL)
@@ -221,25 +273,13 @@ struct RootView: View {
                 isShowingAddPanel = false
                 switch choice {
                 case .addFolder: addFolder()
-                case .enterKey:
-                    selectedSection = .folders
-                    syncAddAction = .enterKey("")
-                case .importFile:
-                    selectedSection = .folders
-                    syncAddAction = .importFolders(nil)
+                case .enterKey: add(.enterKey(""))
+                case .importFile: add(.importFolders(nil))
                 case .pairDevice:
                     selectedSection = .settings
                     pairingRequested = true
                 }
             }
-        }
-        .background {
-            // Keeps Command-O working without a visible menu item.
-            Button("Add a Folder", action: addFolder)
-                .keyboardShortcut("o", modifiers: .command)
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
         }
     }
     #endif

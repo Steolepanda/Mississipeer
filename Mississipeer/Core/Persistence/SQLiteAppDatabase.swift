@@ -93,20 +93,8 @@ actor SQLiteAppDatabase: AppDatabase {
 
     func loadSnapshot() async throws -> AppSnapshot {
         try prepareIfNeeded()
-        // DEC-0021: rebase file URLs saved inside an earlier iOS app container.
-        let libraries: [Library] = try decodedRows(sql: "SELECT payload FROM libraries")
-            .map { (library: Library) -> Library in
-                var library = library
-                library.rootURL = ApplicationContainerPath.rebasedForCurrentContainer(library.rootURL)
-                return library
-            }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        var mediaItems: [MediaItem] = try decodedRows(sql: "SELECT payload FROM media_items")
-            .map { (item: MediaItem) -> MediaItem in
-                var item = item
-                item.localURL = ApplicationContainerPath.rebasedForCurrentContainer(item.localURL)
-                return item
-            }
+        let libraries = try readLibraries()
+        var mediaItems = try readMediaItems(sql: "SELECT payload FROM media_items")
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let states: [PlaybackState] = try decodedRows(sql: "SELECT payload FROM playback_states")
         var playbackStates: [UUID: PlaybackState] = [:]
@@ -176,13 +164,63 @@ actor SQLiteAppDatabase: AppDatabase {
         try write(library)
     }
 
-    func replaceMediaIndex(for library: Library, with mediaItems: [MediaItem]) async throws {
+    func loadLibraries() async throws -> [Library] {
+        try prepareIfNeeded()
+        return try readLibraries()
+    }
+
+    func loadMediaItems(libraryID: UUID) async throws -> [MediaItem] {
+        try prepareIfNeeded()
+        return try readMediaItems(
+            sql: "SELECT payload FROM media_items WHERE library_id = ?",
+            bindings: [.text(libraryID.uuidString)]
+        )
+    }
+
+    func loadPlayedItems() async throws -> [MediaItem] {
+        try prepareIfNeeded()
+        let states: [PlaybackState] = try decodedRows(sql: "SELECT payload FROM playback_states")
+        let positions = Dictionary(
+            states.compactMap { state in state.mediaItemID.map { ($0, state.position) } },
+            uniquingKeysWith: { _, last in last }
+        )
+        return try readMediaItems(
+            sql: "SELECT payload FROM media_items WHERE id IN (SELECT media_item_id FROM playback_states)"
+        ).map { item in
+            var item = item
+            if let position = positions[item.id] { item.playbackPosition = position }
+            return item
+        }
+    }
+
+    // DEC-0021: file URLs saved inside an earlier iOS app container are rebased.
+    private func readLibraries() throws -> [Library] {
+        try decodedRows(sql: "SELECT payload FROM libraries")
+            .map { (library: Library) -> Library in
+                var library = library
+                library.rootURL = ApplicationContainerPath.rebasedForCurrentContainer(library.rootURL)
+                return library
+            }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func readMediaItems(sql: String, bindings: [Binding] = []) throws -> [MediaItem] {
+        try decodedRows(sql: sql, bindings: bindings).map { (item: MediaItem) -> MediaItem in
+            var item = item
+            item.localURL = ApplicationContainerPath.rebasedForCurrentContainer(item.localURL)
+            return item
+        }
+    }
+
+    func updateMediaIndex(for library: Library, changed: [MediaItem], removed: Set<UUID>) async throws {
         try prepareIfNeeded()
         try transaction {
-            var updatedLibrary = library
-            updatedLibrary.mediaItemIDs = mediaItems.map(\.id)
-            try write(updatedLibrary)
-            for incoming in mediaItems {
+            try write(library)
+            // First, so a new row can take the path of one that goes.
+            for id in removed {
+                try execute("DELETE FROM media_items WHERE id = ?", bindings: [.text(id.uuidString)])
+            }
+            for incoming in changed {
                 var item = incoming
                 let persisted: [MediaItem] = try decodedRows(
                     sql: "SELECT payload FROM media_items WHERE id = ?",
@@ -193,15 +231,6 @@ actor SQLiteAppDatabase: AppDatabase {
                     item.lastPlayedAt = persisted.lastPlayedAt
                 }
                 try write(item)
-            }
-
-            let retained = Set(mediaItems.map { $0.id.uuidString })
-            let existing = try stringRows(
-                sql: "SELECT id FROM media_items WHERE library_id = ?",
-                bindings: [.text(library.id.uuidString)]
-            )
-            for id in existing where !retained.contains(id) {
-                try execute("DELETE FROM media_items WHERE id = ?", bindings: [.text(id)])
             }
         }
     }

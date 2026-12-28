@@ -42,7 +42,17 @@ extension SyncthingCoordinator {
     func ensureLibraryBindings(configuration: inout SyncConfiguration) async {
         // A batch adds its libraries together at its end (DEC-0048).
         guard folderBatchesInProgress == 0 else { return }
-        await indexer.start()
+        // Loading a large media index takes seconds, and the folders do not
+        // need it. Bindings are settled by one more refresh once it is loaded.
+        guard await indexer.hasStarted() else {
+            if indexerStart == nil {
+                indexerStart = Task { [weak self, indexer] in
+                    await indexer.start()
+                    await self?.refresh()
+                }
+            }
+            return
+        }
         let roots = Dictionary(configuration.folders.compactMap { folder in
             folder.isControlFolder ? nil : folder.localURL.map { (folder.id, canonical($0)) }
         }, uniquingKeysWith: { first, _ in first })

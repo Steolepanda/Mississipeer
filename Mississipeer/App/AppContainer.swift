@@ -39,6 +39,13 @@ final class AppContainer: ObservableObject {
     let mediaPlayer: MediaPlayerService
     let playerViewModel: PlayerViewModel
     let privateMode: PrivateModeLock
+    #if os(macOS)
+    /// A menu command chosen while no window was open; the window it opens reads it once.
+    var commandForNextWindow: MainWindowCommand?
+    /// For what is seen outside the app's window: the menu bar, notifications and
+    /// the Dock icon. Private folders stay hidden there, also while unlocked.
+    let alwaysLockedSyncEngine: any SyncEngineProtocol
+    #endif
     #if os(iOS)
     private let privacyCover: PrivacyCoverWindows
     #endif
@@ -73,11 +80,20 @@ final class AppContainer: ObservableObject {
             stateStore: resolvedStateStore,
             libraryAccess: resolvedAccess
         )
+        #if os(macOS)
+        let oldVersionsDays: (@Sendable () -> Int)? = { OldVersionsSetting.days() }
+        let changeLog: SyncChangeLog? = SyncChangeLog(fileURL: SyncPaths.syncDirectory().appendingPathComponent("recent-changes.json"))
+        #else
+        let oldVersionsDays: (@Sendable () -> Int)? = nil
+        let changeLog: SyncChangeLog? = nil
+        #endif
         let productionSync = SyncthingCoordinator(
             configurationStore: resolvedConfigurationStore,
             identityStore: DeviceIdentityStore(),
             serviceManager: SyncServiceManagerFactory.makeProduction(),
-            indexer: resolvedIndexer
+            indexer: resolvedIndexer,
+            oldVersionsDays: oldVersionsDays,
+            changeLog: changeLog
         )
         let resolvedSyncEngine = syncEngine ?? productionSync
         let resolvedPrivateMode = privateMode ?? PrivateModeLock()
@@ -88,6 +104,11 @@ final class AppContainer: ObservableObject {
         self.database = resolvedDatabase
         // DEC-0033: every screen reads sync state through the privacy filter.
         self.syncEngine = PrivacyFilteredSyncEngine(base: resolvedSyncEngine, lock: resolvedPrivateMode)
+        #if os(macOS)
+        alwaysLockedSyncEngine = PrivacyFilteredSyncEngine(
+            base: resolvedSyncEngine, lock: PrivateModeLock(observesSystemLock: false)
+        )
+        #endif
         self.syncthingController = syncthingController ?? productionSync
         self.mediaGateway = mediaGateway
         self.libraryIndexer = resolvedIndexer
