@@ -30,6 +30,24 @@ enum SyncFolderMode: String, Codable, CaseIterable, Hashable, Sendable, Identifi
         }
     }
 
+    /// Seen from this device: up sends, down receives.
+    var symbol: String {
+        switch self {
+        case .sendOnly: "arrow.up"
+        case .receiveOnly: "arrow.down"
+        case .sendReceive: "arrow.up.arrow.down"
+        }
+    }
+
+    /// What the direction means for files changed here.
+    var explanation: String {
+        switch self {
+        case .sendOnly: "Changes made here are sent. Changes from other devices are not applied here."
+        case .receiveOnly: "Changes from other devices arrive here. Changes made here are not sent."
+        case .sendReceive: "Changes travel both ways."
+        }
+    }
+
     var syncthingValue: String {
         switch self {
         case .sendOnly: "sendonly"

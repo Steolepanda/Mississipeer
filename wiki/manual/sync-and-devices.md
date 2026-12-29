@@ -31,9 +31,11 @@ owner of a share can rotate its keys; a recipient cannot.
   **Pair a Device** opens pairing in Settings.
 - Folders is one Resilio-style table with **All**, **Syncing**, **Needs
   Attention**, **Paused**, and **On Other Devices** filters and toolbar search.
-  Wide windows show Name, Status, and Peers online (online of all devices sharing
-  the folder, whether paired or joined by key);
-  compact windows move the peer count under the name. Click the peer count (or
+  Wide windows show Name, Status, Peers online (online of all devices sharing
+  the folder, whether paired or joined by key), and **Sync Direction** on this Mac:
+  ↓ **Receive Only**, ↑ **Send Only** or ↑↓ **Two-Way** (a dash if the folder is not synced here);
+  compact windows move the peer count and the direction under the name. If changes made on
+  this Mac do not reach the others, look here first: **Receive Only** never sends them. Click the peer count (or
   **Peers online** in Details) for the folder's **peer list**: each device the folder
   is shared with, with what it is doing — **N files to** (connected and still missing
   files this Mac has), **Synced with**, **Not set up on** (connected, but the folder

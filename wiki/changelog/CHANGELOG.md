@@ -6,6 +6,14 @@ All notable changes to Mississipeer. Detailed verification history lives in
 The format follows Keep a Changelog; the project is pre-1.0 and phases are named
 explicitly rather than by semantic version.
 
+## Unreleased — Sync Direction in the folder list (2026-12-29)
+
+- **Changed:** build number 6, for v0.2.0-beta.6
+  ([release notes](../../docs/release-notes/0.2.0-beta.6.md)).
+- **New (Mac):** each folder line shows its **Sync Direction** on this Mac: Receive Only, Send Only
+  or Two-Way. In a narrow window it is under the name, next to the peer count.
+- Checks: evidence.
+
 ## Unreleased — Seven everyday improvements for the Mac (2026-12-28)
 
 - **Changed:** build number 5, for v0.2.0-beta.5

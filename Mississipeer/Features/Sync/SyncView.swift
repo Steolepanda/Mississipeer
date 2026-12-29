@@ -301,8 +301,8 @@ struct MacSyncFoldersView: View {
         }
         .background {
             GeometryReader { proxy in
-                Color.clear.onAppear { compactLayout = proxy.size.width < 760 }
-                    .onChange(of: proxy.size.width) { compactLayout = $0 < 760 }
+                Color.clear.onAppear { compactLayout = proxy.size.width < 890 }
+                    .onChange(of: proxy.size.width) { compactLayout = $0 < 890 }
             }
         }
     }
@@ -605,7 +605,10 @@ struct MacSyncFoldersView: View {
                     Spacer().frame(width: 26)
                     Text("Name").frame(maxWidth: .infinity, alignment: .leading)
                     Text("Status").frame(width: 210, alignment: .leading)
-                    if !compactLayout { Text("Peers online").frame(width: 100, alignment: .leading) }
+                    if !compactLayout {
+                        Text("Peers online").frame(width: 100, alignment: .leading)
+                        Text("Sync Direction").frame(width: directionWidth, alignment: .leading)
+                    }
                     Spacer().frame(width: actionsWidth)
                 }
                 .font(.callout.weight(.medium))
@@ -698,6 +701,7 @@ struct MacSyncFoldersView: View {
     }
 
     private var actionsWidth: CGFloat { 150 }
+    private var directionWidth: CGFloat { 120 }
 
     private func folderRow(_ row: UnifiedSyncFolderRow) -> some View {
         let folder = row.folder
@@ -715,12 +719,16 @@ struct MacSyncFoldersView: View {
                     if folder.isPrivate { PrivateFolderBadge() }
                 }
                 if compactLayout {
-                    peerButton(row) {
-                        HStack(spacing: 4) {
-                            Text("\(peerSummary(folder)) peers online")
-                            PeerTransportBadge(transports: folder.peerCounts.transports)
+                    HStack(spacing: 10) {
+                        peerButton(row) {
+                            HStack(spacing: 4) {
+                                Text("\(peerSummary(folder)) peers online")
+                                PeerTransportBadge(transports: folder.peerCounts.transports)
+                            }
                         }
+                        if let direction = row.direction { SyncDirectionLabel(mode: direction) }
                     }
+                    .lineLimit(1)
                     .font(.caption)
                     .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
                 }
@@ -739,6 +747,12 @@ struct MacSyncFoldersView: View {
                 }
                 .foregroundStyle(isSelected ? Color.white : AppTheme.accent)
                 .frame(width: 100, alignment: .leading)
+                Group {
+                    if let direction = row.direction { SyncDirectionLabel(mode: direction) } else { Text("—") }
+                }
+                .lineLimit(1)
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                .frame(width: directionWidth, alignment: .leading)
             }
             HStack(spacing: 10) {
                 if showsActions {
@@ -1105,6 +1119,21 @@ struct MacSyncFoldersView: View {
         if folder.isPaused || folder.isDriveDisconnected { return .secondary }
         if folder.conflictCount > 0 { return .orange }
         switch folder.health { case .healthy: return .green; case .syncing: return .blue; case .remoteOnly: return .secondary; case .paused, .waitingForDevice: return .orange; default: return .red }
+    }
+}
+
+/// Which way a folder syncs, as an arrow and its name.
+private struct SyncDirectionLabel: View {
+    let mode: SyncFolderMode
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: mode.symbol).imageScale(.small)
+            Text(mode.label)
+        }
+        .help(mode.explanation)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sync direction: \(mode.label)")
     }
 }
 

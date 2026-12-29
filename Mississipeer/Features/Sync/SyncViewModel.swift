@@ -16,6 +16,9 @@ struct UnifiedSyncFolderRow: Identifiable, Hashable, Sendable {
     var id: UUID { folder.id }
     var isLocalOnly: Bool { source == .localOnly }
     var isRemoteOnly: Bool { source == .remote }
+    /// The direction set on this device. A folder that is not synced here has
+    /// none: the mode in its record is another device's.
+    var direction: SyncFolderMode? { isLocalOnly || isRemoteOnly || folder.isRemoteOnly ? nil : folder.mode }
 }
 
 @MainActor

@@ -227,6 +227,20 @@ final class FolderGroupTests: XCTestCase {
         )
     }
 
+    func testRowShowsTheDirectionOnlyWhereTheFolderIsSyncedHere() {
+        var here = row("Here", nil)
+        for mode in SyncFolderMode.allCases {
+            here.folder.mode = mode
+            XCTAssertEqual(here.direction, mode)
+        }
+        var elsewhere = here, notSynced = here
+        elsewhere.source = .remote
+        notSynced.source = .localOnly
+        XCTAssertNil(elsewhere.direction)
+        XCTAssertNil(notSynced.direction)
+        XCTAssertEqual(Set(SyncFolderMode.allCases.map(\.symbol)).count, 3)
+    }
+
     private func row(_ name: String, _ groupID: UUID?) -> UnifiedSyncFolderRow {
         UnifiedSyncFolderRow(folder: SyncFolder(
             id: UUID(), syncthingFolderID: name, libraryID: nil, name: name, localURL: nil, mode: .sendOnly,

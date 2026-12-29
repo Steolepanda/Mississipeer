@@ -1,0 +1,7 @@
+New
+• The folder list shows each folder's Sync Direction: Receive Only, Send Only or Two-Way.
+
+Good to know
+• A folder you accept from another Mac starts as Receive Only, so changes made on that Mac are not sent. To send them too, right-click the folder and choose Sync Direction, Two-Way.
+
+This is a beta. Keep a backup of anything you sync with it.
