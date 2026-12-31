@@ -1948,6 +1948,163 @@ final class SelectiveSyncthingIntegrationTests: XCTestCase {
 
     // MARK: - A group in one file (DEC-0051)
 
+    /// DEC-0060 with two real engines and coordinators: the device a folder was added
+    /// on frees space, and the last full copy is never removed, whoever asks.
+    func testAnOwnFolderTurnsSelectiveAndTheLastFullCopyStays() async throws {
+        try await requireOptIn()
+        let scratch = try privateScratchDirectory()
+        let folderID = "own-selective"
+        var peers: [SelectiveSyncthingPeer] = [], ids: [String] = [], roots: [URL] = []
+        for name in ["own", "other"] {
+            let peer = try await makePeer(root: scratch.appendingPathComponent("\(name)-peer", isDirectory: true))
+            try peer.launch()
+            try await peer.waitForHealth()
+            try await assertIsolated(peer)
+            peers.append(peer)
+            ids.append(try await peer.client.systemStatus().myID)
+            let root = scratch.appendingPathComponent("\(name)-folder", isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            roots.append(SyncPathValidator.canonical(root))
+        }
+        let files: [(String, Data)] = [
+            ("Albums/a.bin", deterministicData(count: 48 * 1_024, seed: 31)),
+            ("Albums/b.bin", deterministicData(count: 16 * 1_024, seed: 32)),
+            ("keep.txt", Data("stays".utf8))
+        ]
+        for (path, data) in files {
+            let url = roots[0].appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+        }
+        var stores: [SyncConfigurationStore] = [], coordinators: [SyncthingCoordinator] = []
+        let records = [UUID(), UUID()]
+        for index in 0...1 {
+            try await peers[index].client.putDevice(SyncthingDeviceConfigurationDTO(
+                deviceID: ids[1 - index], name: "Peer", addresses: ["tcp://127.0.0.1:\(peers[1 - index].syncPort)"]
+            ))
+            let state = scratch.appendingPathComponent("state-\(index)", isDirectory: true)
+            let store = SyncConfigurationStore(fileURL: state.appendingPathComponent("configuration.json"))
+            var configuration = SyncConfiguration()
+            configuration.folders = [ManagedSyncFolderRecord(
+                id: records[index], syncthingFolderID: folderID, libraryID: nil, name: "Own", localURL: roots[index],
+                mode: index == 0 ? .sendOnly : .receiveOnly, sharedWithSyncthingDeviceIDs: [ids[1 - index]],
+                isControlFolder: false, createdAt: Date()
+            )]
+            try await store.save(configuration)
+            stores.append(store)
+            coordinators.append(SyncthingCoordinator(
+                configurationStore: store,
+                identityStore: DeviceIdentityStore(localTestIdentityFileURL: state.appendingPathComponent("identity.json")),
+                serviceManager: PeerServiceManager(port: peers[index].guiPort), indexer: MockMediaLibraryIndexer(),
+                manifestRepository: SignedManifestRepository(
+                    directoryURL: state.appendingPathComponent("manifests", isDirectory: true),
+                    sequenceStateURL: state.appendingPathComponent("manifest-state.json")
+                )
+            ))
+            await coordinators[index].refresh()
+        }
+        func contents(_ index: Int, _ path: String) -> Data? { try? Data(contentsOf: roots[index].appendingPathComponent(path)) }
+        func saved(_ index: Int) async throws -> ManagedSyncFolderRecord {
+            let configuration = try await stores[index].load()
+            return try XCTUnwrap(configuration.folders.first { $0.syncthingFolderID == folderID })
+        }
+        func hears(_ index: Int, _ kind: FolderCopyAnnouncement) async -> Bool {
+            guard let pending = try? await peers[index].client.pendingFolders() else { return false }
+            return kind.senders(for: folderID, in: pending) == [ids[1 - index]]
+        }
+        func refreshUntil(_ what: String, _ condition: @escaping () async -> Bool) async throws {
+            try await waitUntil(what, attempts: 120, interval: .milliseconds(500)) {
+                for coordinator in coordinators { await coordinator.refresh() }
+                return await condition()
+            }
+        }
+        /// Skips the 30 s wait after the promise is withdrawn; the test waits for
+        /// the other engine to hear it instead.
+        func endWait(_ index: Int) async throws {
+            let readyAt = try await saved(index).selectiveReadyAt
+            XCTAssertNotNil(readyAt)
+            XCTAssertNotEqual(readyAt, .max, "The wait has started")
+            _ = try await stores[index].update { $0.folders[0].selectiveReadyAt = 1 }
+        }
+        func expect(_ error: SelectiveEvictionError, _ index: Int, removing path: String) async {
+            do {
+                try await coordinators[index].makeOnlineOnly(folderID: records[index], relativePaths: [path])
+                XCTFail("Device \(index) removed \(path)")
+            } catch let thrown { XCTAssertEqual(thrown as? SelectiveEvictionError, error) }
+        }
+        try await waitUntil("everything arrives", attempts: 600) { files.allSatisfy { contents(1, $0.0) == $0.1 } }
+
+        // Turning it on removes and ignores nothing.
+        try await coordinators[0].turnOnSelectiveSync(folderID: records[0])
+        let own = try await saved(0)
+        XCTAssertTrue(own.isSelective)
+        XCTAssertEqual(own.mode, .sendReceive)
+        let ignores = try await peers[0].client.loadIgnores(folderID: folderID).ignore
+        XCTAssertEqual(ignores, [])
+        XCTAssertTrue(files.allSatisfy { contents(0, $0.0) == $0.1 })
+        await expect(.settling, 0, removing: "Albums/a.bin")
+        do {
+            try await coordinators[0].setFolderMode(folderID: records[0], mode: .sendOnly)
+            XCTFail("Send Only never downloads")
+        } catch { XCTAssertNotNil(error as? SyncConfigurationError) }
+
+        // The other device is asked and answers; now the file can go.
+        try await refreshUntil("the other device says it has everything") { await hears(0, .full) }
+        try await endWait(0)
+        try await coordinators[0].makeOnlineOnly(folderID: records[0], relativePaths: ["Albums/a.bin"])
+        XCTAssertNil(contents(0, "Albums/a.bin"))
+        XCTAssertEqual(contents(0, "Albums/b.bin"), files[1].1)
+        // The list says how much is on this device, not what the engine calls in sync.
+        try await refreshUntil("the size on this device leaves out the removed file") {
+            guard let shown = await coordinators[0].snapshot().folders.first, let local = shown.localBytes else { return false }
+            return shown.totalBytes - local == Int64(files[0].1.count)
+        }
+        let other = await coordinators[1].snapshot().folders.first
+        XCTAssertNotNil(other)
+        XCTAssertNil(other?.localBytes, "Read only for selective folders")
+        try await peers[1].client.scan(folderID: folderID)
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertTrue(files.allSatisfy { contents(1, $0.0) == $0.1 }, "The other device keeps every file")
+
+        // A file added here later still syncs.
+        try Data("new".utf8).write(to: roots[0].appendingPathComponent("new.txt"))
+        try await peers[0].client.scan(folderID: folderID)
+        try await waitUntil("a new file syncs", attempts: 300) { contents(1, "new.txt") == Data("new".utf8) }
+
+        // Both selective: neither may remove, or the last copy could go.
+        try await coordinators[1].turnOnSelectiveSync(folderID: records[1])
+        try await refreshUntil("the promise is withdrawn") {
+            let stillFull = await hears(0, .full), asked = await hears(1, .partial)
+            return !stillFull && asked
+        }
+        try await endWait(1)
+        await expect(.noSource, 1, removing: "Albums/a.bin")
+        await expect(.noSource, 0, removing: "Albums/b.bin")
+        XCTAssertEqual(contents(1, "Albums/a.bin"), files[0].1)
+
+        // Everything again on the first: it counts as a full copy once it is one.
+        try await coordinators[0].downloadEverything(folderID: records[0])
+        try await refreshUntil("the first device has everything and says so") {
+            let isFull = await hears(1, .full)
+            if isFull { XCTAssertEqual(contents(0, "Albums/a.bin"), files[0].1, "Promised before the file was here") }
+            return isFull
+        }
+        let restored = try await saved(0)
+        XCTAssertFalse(restored.isRestoringFullCopy)
+
+        // Remove All Downloads on the second device.
+        try await coordinators[1].makeOnlineOnly(folderID: records[1], relativePaths: [SelectiveIgnorePatterns.wholeFolder])
+        XCTAssertTrue(files.allSatisfy { contents(1, $0.0) == nil })
+        try await peers[0].client.scan(folderID: folderID)
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertTrue(files.allSatisfy { contents(0, $0.0) == $0.1 }, "The first device keeps every file")
+
+        // And back.
+        try await coordinators[1].downloadItems(folderID: records[1], relativePaths: ["Albums"], prioritize: false)
+        try await waitUntil("chosen files come back", attempts: 600) { contents(1, "Albums/a.bin") == files[0].1 }
+        XCTAssertEqual(contents(0, "Albums/a.bin"), files[0].1)
+    }
+
     /// Two real engines and two real coordinators. The source exports a group with a
     /// password; the other Mac, which is not paired, imports it into one place.
     func testAGroupExportedOnOneMacSyncsAfterOneImportOnAnother() async throws {

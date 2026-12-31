@@ -6,6 +6,9 @@ date: 2026-11-19
 
 # DEC-0032 — Downloads can be removed again; every item shows where its download stands
 
+> [DEC-0060](DEC-0060-selective-sync-for-any-folder.md) changes who counts as having the file: the
+> source can be selective too, and devices say whether they keep the whole folder.
+
 ## Context
 
 [DEC-0031](DEC-0031-add-only-selective-sync-and-priority.md) made selective sync

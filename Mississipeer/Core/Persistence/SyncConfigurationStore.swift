@@ -22,8 +22,8 @@ struct ManagedSyncFolderRecord: Codable, Hashable, Sendable {
     var isPaused: Bool
 
     /// Selective sync (DEC-0031): only `selectedPaths` download; everything else
-    /// stays online only. Turned on when a folder is joined into an empty
-    /// destination, and only ever turned off ("Download Everything").
+    /// stays online only. On from the start when a folder is joined into an empty
+    /// destination; the owner can turn it on for any other folder (DEC-0060).
     var isSelective: Bool
     /// Folder-relative paths chosen for download. A directory path selects its
     /// contents, except what `onlineOnlyPaths` takes back out.
@@ -36,6 +36,12 @@ struct ManagedSyncFolderRecord: Codable, Hashable, Sendable {
     /// crash is chosen again, so a half-finished removal never leaves files on
     /// this device that have stopped syncing (DEC-0032).
     var pendingOnlineOnlyPaths: [String]
+    /// When files may be removed after selective sync was turned on, in
+    /// milliseconds since 1970 (DEC-0060). `Int64.max` until the other devices
+    /// can hear that this one no longer keeps everything; nil when it never did.
+    var selectiveReadyAt: Int64?
+    /// Download Everything has not finished, so this is not a full copy yet (DEC-0060).
+    var isRestoringFullCopy: Bool
 
     /// Private mode (DEC-0033): the folder is hidden from Folders and Media
     /// until the device owner unlocks with Face ID, Touch ID, or the device
@@ -78,6 +84,8 @@ struct ManagedSyncFolderRecord: Codable, Hashable, Sendable {
         selectedPaths: [String] = [],
         onlineOnlyPaths: [String] = [],
         pendingOnlineOnlyPaths: [String] = [],
+        selectiveReadyAt: Int64? = nil,
+        isRestoringFullCopy: Bool = false,
         isPrivate: Bool = false,
         pendingPrivacyMoveURL: URL? = nil,
         project: ProjectFolderSettings? = nil,
@@ -100,6 +108,8 @@ struct ManagedSyncFolderRecord: Codable, Hashable, Sendable {
         self.selectedPaths = selectedPaths
         self.onlineOnlyPaths = onlineOnlyPaths
         self.pendingOnlineOnlyPaths = pendingOnlineOnlyPaths
+        self.selectiveReadyAt = selectiveReadyAt
+        self.isRestoringFullCopy = isRestoringFullCopy
         self.isPrivate = isPrivate
         self.pendingPrivacyMoveURL = pendingPrivacyMoveURL
         self.project = project
@@ -111,6 +121,7 @@ struct ManagedSyncFolderRecord: Codable, Hashable, Sendable {
         case id, syncthingFolderID, libraryID, name, localURL, mode
         case sharedWithSyncthingDeviceIDs, isControlFolder, createdAt, shareID, isShareFolder
         case isPaused, isSelective, selectedPaths, onlineOnlyPaths, pendingOnlineOnlyPaths
+        case selectiveReadyAt, isRestoringFullCopy
         case isPrivate, pendingPrivacyMoveURL, project, groupID, groupChangedAt
     }
 
@@ -132,6 +143,8 @@ struct ManagedSyncFolderRecord: Codable, Hashable, Sendable {
         selectedPaths = try container.decodeIfPresent([String].self, forKey: .selectedPaths) ?? []
         onlineOnlyPaths = try container.decodeIfPresent([String].self, forKey: .onlineOnlyPaths) ?? []
         pendingOnlineOnlyPaths = try container.decodeIfPresent([String].self, forKey: .pendingOnlineOnlyPaths) ?? []
+        selectiveReadyAt = try container.decodeIfPresent(Int64.self, forKey: .selectiveReadyAt)
+        isRestoringFullCopy = try container.decodeIfPresent(Bool.self, forKey: .isRestoringFullCopy) ?? false
         isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         pendingPrivacyMoveURL = try container.decodeIfPresent(URL.self, forKey: .pendingPrivacyMoveURL)
         project = try container.decodeIfPresent(ProjectFolderSettings.self, forKey: .project)
@@ -612,6 +625,9 @@ enum SyncConfigurationError: LocalizedError {
     case unmanagedDestination
     case copySourceContainsDestination
     case selectiveProjectFolder
+    case projectFolderCannotBeSelective
+    case folderHasIgnoreRules
+    case selectiveFolderNeedsReceiving
     case syncNotRunning
 
     var errorDescription: String? {
@@ -630,6 +646,9 @@ enum SyncConfigurationError: LocalizedError {
         case .readWriteActivationRequiresConfirmation: "Enabling Read & Write requires an explicit destructive confirmation."
         case .copySourceContainsDestination: "Choose a folder inside Mississipeer's folder, or another folder, not the one that holds your shared folders."
         case .selectiveProjectFolder: "This folder only downloads what you choose, so it cannot also be a project folder on this Mac."
+        case .projectFolderCannotBeSelective: "This is a project folder, which has its own rules for what to skip. Turn those off in Project Settings first, then turn on selective sync."
+        case .folderHasIgnoreRules: "This folder has its own ignore rules in .stignore, which selective sync would replace. Remove them first, then turn on selective sync."
+        case .selectiveFolderNeedsReceiving: "A Send Only folder never downloads, so it cannot use selective sync. Choose Download Everything first."
         case .syncNotRunning: "Sync is not running yet. Try again in a moment."
         case .unmanagedDestination: "On iPhone and iPad, shared folders are kept in Mississipeer's own folder."
         }

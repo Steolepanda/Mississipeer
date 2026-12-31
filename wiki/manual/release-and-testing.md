@@ -113,6 +113,7 @@ suite counts below are from the macOS run unless the note says otherwise.
 | `IOSReviewFixTests` | 9 macOS / 10 iOS | Scene intent, Keychain group, container paths, resume clamping, sync-completion rescans, managed-root media indexing, artwork decoding |
 | `ManagedFolderRootTests` | 2 | iOS managed storage path policy |
 | `SelectiveSyncFoundationTests` | 9 | Selective state store, quarantine/file safety (implementation in progress) |
+| `SelectiveTurnOnTests` | 4 | Selective sync on any folder: rules, who counts as a full copy, saved fields |
 | `SelectiveSyncRESTTests` | 3 | Selective-sync REST surfaces; since 2026-12-04 `SyncthingRESTClientTests` in PeerSyncKit |
 | `AppSessionSyncTests` | 7 | Coordinator bootstrap; since 2026-12-04 the session, lock and launch tests are `SyncthingServiceManagerTests` in PeerSyncKit, and 2 remain |
 | `ShareFolderPresentationTests` | 3 | Source/recipient presentation and offscreen renders (Mac) |

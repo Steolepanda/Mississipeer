@@ -73,7 +73,8 @@ extension SyncthingCoordinator {
         folder.libraryID = libraryID
         folder.name = folderName
         folder.localURL = canonicalURL
-        folder.mode = .sendOnly
+        // A selective folder must be able to download again (DEC-0060).
+        if !folder.isSelective { folder.mode = .sendOnly }
         folder.shareID = shareID
         folder.isShareFolder = true
         let share = ManagedShareRecord(

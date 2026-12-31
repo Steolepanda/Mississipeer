@@ -60,6 +60,9 @@ extension SyncthingCoordinator {
                             localDeviceID: currentSnapshot.localSyncthingDeviceID,
                             connectedDeviceIDs: []
                         ),
+                        isSelective: record.isSelective,
+                        selectedPaths: record.selectedPaths,
+                        onlineOnlyPaths: record.onlineOnlyPaths,
                         // Without it a stopped engine would show private
                         // folders while private mode is locked (DEC-0033).
                         isPrivate: record.isPrivate,
@@ -118,6 +121,9 @@ extension SyncthingCoordinator {
                 localDeviceID: base.0.myID
             )
             guard generation == snapshotGeneration else { return }
+            await announceFolderCopies(configuration, existing: base.3, pending: base.6, localDeviceID: base.0.myID)
+            guard generation == snapshotGeneration else { return }
+            finishRestoringFullCopies(configuration)
             await reconcileSelectiveIgnores(configuration)
             guard generation == snapshotGeneration else { return }
             await reconcileProjectIgnores(configuration)
@@ -151,6 +157,8 @@ extension SyncthingCoordinator {
                 let status = try? await client.folderStatus(id: record.syncthingFolderID)
                 guard generation == snapshotGeneration else { return }
                 let errors = (try? await client.folderErrors(id: record.syncthingFolderID)) ?? []
+                guard generation == snapshotGeneration else { return }
+                let localBytes = record.isSelective && status != nil ? await localBytes(of: record.syncthingFolderID) : nil
                 guard generation == snapshotGeneration else { return }
                 let total = status?.globalBytes ?? 0
                 let inSync = status?.inSyncBytes ?? 0
@@ -196,6 +204,7 @@ extension SyncthingCoordinator {
                     selectedPaths: record.selectedPaths,
                     onlineOnlyPaths: record.onlineOnlyPaths,
                     needBytes: status?.needBytes ?? 0,
+                    localBytes: localBytes,
                     needFiles: status?.needFiles ?? 0,
                     isPrivate: record.isPrivate,
                     activity: activity,

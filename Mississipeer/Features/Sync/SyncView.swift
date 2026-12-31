@@ -13,17 +13,13 @@ private enum FolderImportRequest {
     var allowsSeveral: Bool { if case .addFolder = self { true } else { false } }
 }
 
-private enum SyncFolderFilter: String, CaseIterable, Identifiable {
-    case all = "All", syncing = "Syncing", attention = "Needs Attention", paused = "Paused", remote = "On Other Devices", changes = "Recent Changes"
-    var id: Self { self }
-}
-
 struct MacSyncFoldersView: View {
     @StateObject private var viewModel: SyncViewModel
     private let controller: any SyncthingControlling
     @Binding private var addAction: SyncAddAction?
     @State private var isImportingFolder = false
     @State private var folderImportRequest: FolderImportRequest?
+    @State private var folderToMakeSelective: SyncFolder?
     @State private var modeChange: (folder: SyncFolder, mode: SyncFolderMode)?
     @State private var folderToStop: SyncFolder?
     @State private var isShowingShareKey = false
@@ -59,6 +55,7 @@ struct MacSyncFoldersView: View {
     @State private var isChoosingExport = false
     @State private var joinWithExistingFiles: (invite: ShareInvite, url: URL)?
     @AppStorage(CollapsedFolderGroups.groupingKey) private var isGrouped = true
+    @AppStorage(FolderListSort.storageKey) private var sort = FolderListSort()
     @AppStorage(CollapsedFolderGroups.storageKey) private var collapsedGroups = CollapsedFolderGroups()
     @Environment(\.privateModeLock) private var privateModeLock
 
@@ -119,6 +116,18 @@ struct MacSyncFoldersView: View {
             if let folder = folderToDownloadEverything {
                 Text(downloadEverythingMessage(folder))
             }
+        }
+        .confirmationDialog("Turn on selective sync for this folder?", isPresented: Binding(
+            get: { folderToMakeSelective != nil }, set: { if !$0 { folderToMakeSelective = nil } }
+        ), titleVisibility: .visible) {
+            Button("Turn On Selective Sync") {
+                guard let folder = folderToMakeSelective else { return }
+                folderToMakeSelective = nil
+                Task { await viewModel.turnOnSelectiveSync(folder) }
+            }
+            Button("Cancel", role: .cancel) { folderToMakeSelective = nil }
+        } message: {
+            if let folder = folderToMakeSelective { Text(SyncViewModel.turnOnSelectiveMessage(folder)) }
         }
         .fileImporter(
             isPresented: $isImportingFolder, allowedContentTypes: [.folder],
@@ -301,18 +310,27 @@ struct MacSyncFoldersView: View {
         }
         .background {
             GeometryReader { proxy in
-                Color.clear.onAppear { compactLayout = proxy.size.width < 890 }
-                    .onChange(of: proxy.size.width) { compactLayout = $0 < 890 }
+                Color.clear.onAppear { compactLayout = proxy.size.width < 960 }
+                    .onChange(of: proxy.size.width) { compactLayout = $0 < 960 }
             }
         }
     }
 
     /// Resilio-style text tabs; search lives in the toolbar.
     private var filterBar: some View {
-        HStack(spacing: 4) {
+        let countable = countableRows
+        return HStack(spacing: 4) {
             ForEach(SyncFolderFilter.allCases) { option in
                 Button { filter = option } label: {
-                    Text(option.rawValue)
+                    HStack(spacing: 5) {
+                        Text(option.rawValue)
+                        if let count = option.count(in: countable) {
+                            Text(count.formatted())
+                                .monospacedDigit()
+                                .foregroundStyle(option == .attention ? Color.orange : Color.secondary)
+                        }
+                    }
+                        .lineLimit(1)
                         .fontWeight(filter == option ? .semibold : .regular)
                         .foregroundStyle(filter == option ? AppTheme.accent : .secondary)
                         .padding(.horizontal, 10)
@@ -603,9 +621,15 @@ struct MacSyncFoldersView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     Spacer().frame(width: 26)
-                    Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Status").frame(width: 210, alignment: .leading)
+                    HStack(spacing: 14) {
+                        sortHeading("Name", .name)
+                        // Under the name in a compact window, like the value.
+                        if compactLayout { sortHeading("Size", .size) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    sortHeading("Status", .status).frame(width: statusWidth, alignment: .leading)
                     if !compactLayout {
+                        sortHeading("Size", .size).frame(width: sizeWidth, alignment: .leading)
                         Text("Peers online").frame(width: 100, alignment: .leading)
                         Text("Sync Direction").frame(width: directionWidth, alignment: .leading)
                     }
@@ -619,16 +643,14 @@ struct MacSyncFoldersView: View {
                 if showsHeadings {
                     ForEach(sections) { groupSection($0) }
                 } else {
-                    folderRows(sections.flatMap(\.rows).sorted {
-                        $0.folder.name.localizedStandardCompare($1.folder.name) == .orderedAscending
-                    })
+                    folderRows(sort.sorted(sections.flatMap(\.rows)))
                 }
             }
         }
     }
 
     private var sections: [SyncFolderSection] {
-        SyncFolderSection.sections(visibleRows, groups: viewModel.snapshot.folderGroups, filter: groupFilter)
+        SyncFolderSection.sections(sort.sorted(visibleRows), groups: viewModel.snapshot.folderGroups, filter: groupFilter)
     }
 
     /// Until a folder is put in a group there is nothing to head.
@@ -700,8 +722,27 @@ struct MacSyncFoldersView: View {
         viewModel.snapshot.folderGroups.first { $0.id == folder.groupID }
     }
 
-    private var actionsWidth: CGFloat { 150 }
+    private var actionsWidth: CGFloat { 84 }
     private var directionWidth: CGFloat { 120 }
+    private var statusWidth: CGFloat { 220 }
+    private var sizeWidth: CGFloat { 120 }
+
+    /// Pressing a heading sorts by it; pressing it again turns the order around.
+    private func sortHeading(_ title: String, _ column: FolderListSort.Column) -> some View {
+        Button { sort.press(column) } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: sort.isReversed ? "chevron.down" : "chevron.up")
+                    .font(.caption2.weight(.semibold))
+                    .opacity(sort.column == column ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Sort by \(title.lowercased())")
+        .accessibilityLabel("Sort by \(title.lowercased())")
+        .accessibilityValue(sort.column == column ? (sort.isReversed ? "Reversed" : "Selected") : "")
+    }
 
     private func folderRow(_ row: UnifiedSyncFolderRow) -> some View {
         let folder = row.folder
@@ -717,6 +758,7 @@ struct MacSyncFoldersView: View {
                 HStack(spacing: 5) {
                     Text(folder.name).lineLimit(1).truncationMode(.middle)
                     if folder.isPrivate { PrivateFolderBadge() }
+                    if folder.isSelective { SelectiveFolderBadge() }
                 }
                 if compactLayout {
                     HStack(spacing: 10) {
@@ -727,6 +769,7 @@ struct MacSyncFoldersView: View {
                             }
                         }
                         if let direction = row.direction { SyncDirectionLabel(mode: direction) }
+                        if let size = folder.sizeText { sizeLabel(size, folder) }
                     }
                     .lineLimit(1)
                     .font(.caption)
@@ -737,8 +780,12 @@ struct MacSyncFoldersView: View {
             statusLabel(row)
                 .foregroundStyle(isSelected ? Color.white : healthTint(folder))
                 .lineLimit(1)
-                .frame(width: 210, alignment: .leading)
+                .frame(width: statusWidth, alignment: .leading)
             if !compactLayout {
+                sizeLabel(folder.sizeText ?? "—", folder)
+                    .lineLimit(1)
+                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                    .frame(width: sizeWidth, alignment: .leading)
                 peerButton(row) {
                     HStack(spacing: 6) {
                         Text(peerSummary(folder)).monospacedDigit()
@@ -768,9 +815,12 @@ struct MacSyncFoldersView: View {
                     }
                     if canShare(row) {
                         Button { share(folder) } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                            .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
+                            .help("Share \(folder.name)")
+                            .accessibilityLabel("Share \(folder.name)")
                     }
-                    rowMenu(for: row)
+                    rowMenu(for: row, isSelected: isSelected)
                 }
             }
             .foregroundStyle(isSelected ? Color.white : AppTheme.accent)
@@ -806,6 +856,13 @@ struct MacSyncFoldersView: View {
                 .help("Show the devices \(row.folder.name) syncs with")
                 .accessibilityLabel("\(peerSummary(row.folder)) peers online. Show peer list")
         }
+    }
+
+    private func sizeLabel(_ text: String, _ folder: SyncFolder) -> some View {
+        Text(text)
+            .monospacedDigit()
+            .help(folder.isSelective && folder.localBytes != nil ? "How much of the folder is on this Mac" : "Size of the folder")
+            .accessibilityLabel("Size: \(text)")
     }
 
     /// "Two versions found" opens the comparison.
@@ -844,6 +901,7 @@ struct MacSyncFoldersView: View {
             }
             return "Syncing \(Int(folder.progress * 100))%"
         }
+        if folder.isUpToDateWithoutDevices { return "Up to date · no device online" }
         if folder.health == .healthy { return "Up to date" }
         return folder.health.label
     }
@@ -864,18 +922,17 @@ struct MacSyncFoldersView: View {
     }
 
     private var visibleRows: [UnifiedSyncFolderRow] {
-        viewModel.unifiedRows.filter { row in
-            let folder = row.folder
-            guard searchText.isEmpty || folder.name.localizedCaseInsensitiveContains(searchText) else { return false }
-            switch filter {
-            case .all: return true
-            case .syncing: return folder.health == .syncing
-            case .paused: return folder.isPaused
-            case .remote: return row.isRemoteOnly
-            case .attention: return folder.needsAttention
-            case .changes: return false
-            }
-        }
+        searchedRows.filter(filter.matches)
+    }
+
+    private var searchedRows: [UnifiedSyncFolderRow] {
+        viewModel.unifiedRows.filter { searchText.isEmpty || $0.folder.name.localizedCaseInsensitiveContains(searchText) }
+    }
+
+    /// What the numbers on the tabs count: the search and the group shown apply,
+    /// so a number is always what its tab lists.
+    private var countableRows: [UnifiedSyncFolderRow] {
+        SyncFolderSection.sections(searchedRows, groups: viewModel.snapshot.folderGroups, filter: groupFilter).flatMap(\.rows)
     }
 
     private func peerSummary(_ folder: SyncFolder) -> String {
@@ -923,6 +980,9 @@ struct MacSyncFoldersView: View {
             }
             LabeledContent("Files", value: "\(folder.totalItems)")
             LabeledContent("Size", value: MediaFormatting.byteFormatter.string(fromByteCount: folder.totalBytes))
+            if folder.isSelective, let local = folder.localBytes {
+                LabeledContent("On this Mac", value: MediaFormatting.byteFormatter.string(fromByteCount: local))
+            }
             if let URL = folder.localURL {
                 DisclosureGroup("Folder location") { Text(URL.path).textSelection(.enabled).font(.caption) }
             }
@@ -960,14 +1020,20 @@ struct MacSyncFoldersView: View {
         }.padding(24).frame(minWidth: 520, minHeight: 340)
     }
 
-    private func rowMenu(for row: UnifiedSyncFolderRow) -> some View {
+    private func rowMenu(for row: UnifiedSyncFolderRow, isSelected: Bool = false) -> some View {
         Menu { rowMenuItems(for: row) } label: {
             Image(systemName: "ellipsis.circle")
                 .font(.title3)
+                .foregroundStyle(isSelected ? Color.white : AppTheme.accent)
+                .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
+        // The borderless menu style ignores the label's color and uses the
+        // accent, which cannot be seen on a selected row.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .help("More actions")
         .accessibilityLabel("More actions for \(row.folder.name)")
     }
 
@@ -1008,6 +1074,9 @@ struct MacSyncFoldersView: View {
             if !folder.isSelective {
                 Button("Project Settings…") { detailFolder = nil; projectFolder = folder }
             }
+            if SyncViewModel.canTurnOnSelectiveSync(folder) {
+                Button("Turn On Selective Sync…") { detailFolder = nil; folderToMakeSelective = folder }
+            }
             if folder.isSelective {
                 Button("Download Everything…") { folderToDownloadEverything = folder }
                 if !SyncViewModel.downloadedPaths(in: folder).isEmpty {
@@ -1016,7 +1085,8 @@ struct MacSyncFoldersView: View {
             }
             if !folder.isShareFolder {
                 Menu("Sync Direction") {
-                    ForEach(SyncFolderMode.allCases) { mode in
+                    // A selective folder must be able to download again (DEC-0060).
+                    ForEach(SyncFolderMode.allCases.filter { !(folder.isSelective && $0 == .sendOnly) }) { mode in
                         Button(mode.label) {
                             if mode == .sendReceive && folder.mode != .sendReceive { modeChange = (folder, mode) }
                             else { Task { await viewModel.setMode(mode, for: folder) } }
@@ -1101,11 +1171,12 @@ struct MacSyncFoldersView: View {
         if let time = TransferEstimate.text(remainingBytes: folder.totalBytes, bytesPerSecond: viewModel.snapshot.estimateBytesPerSecond) {
             text += " At the current speed that takes \(time)."
         }
-        return text + " Selective sync cannot be turned back on for this folder yet."
+        return text + " You can turn selective sync back on later."
     }
 
     private func healthLabel(_ folder: SyncFolder) -> String {
         if folder.isDriveDisconnected { return "The drive or card with this folder is not connected" }
+        if folder.isUpToDateWithoutDevices { return "Everything known is here. Changes made elsewhere arrive once a device is online." }
         return folder.conflictCount > 0 ? "Two versions found" : folder.health.label
     }
     private func healthSymbol(_ folder: SyncFolder) -> String {
@@ -1116,7 +1187,7 @@ struct MacSyncFoldersView: View {
         switch folder.health { case .healthy: return "checkmark"; case .syncing: return "arrow.triangle.2.circlepath"; case .paused: return "pause.circle.fill"; case .remoteOnly: return "icloud"; default: return "exclamationmark.triangle.fill" }
     }
     private func healthTint(_ folder: SyncFolder) -> Color {
-        if folder.isPaused || folder.isDriveDisconnected { return .secondary }
+        if folder.isPaused || folder.isDriveDisconnected || folder.isUpToDateWithoutDevices { return .secondary }
         if folder.conflictCount > 0 { return .orange }
         switch folder.health { case .healthy: return .green; case .syncing: return .blue; case .remoteOnly: return .secondary; case .paused, .waitingForDevice: return .orange; default: return .red }
     }

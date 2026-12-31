@@ -313,7 +313,9 @@ final class SyncViewModel: ObservableObject {
         } else if syncing > 0 {
             lead = syncing == 1 ? "Syncing 1 folder" : "Syncing \(syncing) folders"
         } else {
-            lead = "Up to date"
+            // Folders on a drive that is away say nothing about the devices.
+            let present = active.filter { !$0.isDriveDisconnected }
+            lead = !present.isEmpty && present.allSatisfy(\.isUpToDateWithoutDevices) ? "Up to date · no device online" : "Up to date"
         }
         let notes = (unplugged > 0 ? ["\(unplugged) on drives that are not connected"] : [])
             + (held > 0 ? ["\(held) waiting for an agent"] : []) + (paused > 0 ? ["\(paused) paused"] : [])
@@ -363,6 +365,25 @@ final class SyncViewModel: ObservableObject {
         await perform(showsProgress: false) { try await controller.downloadItems(folderID: folder.id, relativePaths: paths, prioritize: prioritize) }
     }
 
+    /// Whether the menu offers selective sync for a folder that downloads everything.
+    static func canTurnOnSelectiveSync(_ folder: SyncFolder) -> Bool {
+        !folder.isSelective && !folder.isRemoteOnly && !folder.isLocalOnly
+    }
+
+    func turnOnSelectiveSync(_ folder: SyncFolder) async {
+        guard Self.canTurnOnSelectiveSync(folder) else { return }
+        await perform { try await controller.turnOnSelectiveSync(folderID: folder.id) }
+    }
+
+    static func turnOnSelectiveMessage(_ folder: SyncFolder) -> String {
+        var text = "Nothing is removed now: everything already here stays, and new files keep downloading. You can then use Remove Download to free space on this device. Files stay on your other devices."
+        text += " A file can be removed only while another device that keeps this whole folder is connected. That device needs this version of Mississipeer too."
+        if folder.mode == .sendOnly {
+            text += "\n\nThis folder changes from Send Only to Two-Way, because it must be able to download again. Changes and deletions made on other devices then also apply here."
+        }
+        return text
+    }
+
     /// Turns selective sync off: the whole folder downloads.
     func downloadEverything(_ folder: SyncFolder) async {
         guard folder.isSelective else { return }
@@ -386,7 +407,7 @@ final class SyncViewModel: ObservableObject {
         return folder.selectedPaths.filter { $0.hasPrefix(directory + "/") }
     }
 
-    static let removeAllDownloadsMessage = "Downloaded files are removed from this device and stay on your other devices, ready to download again. Files that are open, have changes that have not synced, or that the sharing device does not have are kept. Playback positions are kept."
+    static let removeAllDownloadsMessage = "Downloaded files are removed from this device and stay on your other devices, ready to download again. Files that are open, have changes that have not synced, or that no connected device with the whole folder has are kept. Playback positions are kept."
 
     /// Removes every download at or under `directory` in one go: the files
     /// become online only, and any that cannot go yet are kept (DEC-0032).

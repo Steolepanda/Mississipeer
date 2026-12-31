@@ -128,8 +128,8 @@ extension SyncthingCoordinator {
         await refresh()
     }
 
-    /// Selective off: every file in the folder downloads. One-way; turning it
-    /// back on would re-ignore files already here (DEC-0015).
+    /// Selective off: every file in the folder downloads. The device counts as
+    /// a full copy again only once everything is here (DEC-0060).
     func downloadEverything(folderID: UUID) async throws {
         let record = try await folderRecord(id: folderID)
         guard record.isSelective else { return }
@@ -139,6 +139,8 @@ extension SyncthingCoordinator {
             }
             latest.folders[index].isSelective = false
             latest.folders[index].onlineOnlyPaths = []
+            latest.folders[index].isRestoringFullCopy = true
+            latest.folders[index].selectiveReadyAt = nil
         }
         _ = try await client.setIgnores(folderID: record.syncthingFolderID, patterns: [])
         await refresh()
@@ -148,7 +150,12 @@ extension SyncthingCoordinator {
     /// devices and become online only (DEC-0032). Fails with nothing changed if
     /// any file's copy is not safe to remove; see `SelectiveEviction`.
     func makeOnlineOnly(folderID: UUID, relativePaths: [String]) async throws {
-        let requested = relativePaths.filter(SelectiveIgnorePatterns.isValid)
+        let root = try await folderRecord(id: folderID).localURL
+        // The whole folder is asked for by its top-level items, so that files
+        // added later still sync.
+        let requested = relativePaths.flatMap { path in
+            path == SelectiveIgnorePatterns.wholeFolder ? SelectiveEviction.topLevelNames(in: root) : [path]
+        }.filter(SelectiveIgnorePatterns.isValid)
         guard !requested.isEmpty else { throw SyncthingAPIError.invalidRelativePath }
         guard !onlineOnlyOperationsInFlight.contains(folderID) else { throw SelectiveEvictionError.busy }
         onlineOnlyOperationsInFlight.insert(folderID)
@@ -157,6 +164,9 @@ extension SyncthingCoordinator {
         let record = try await folderRecord(id: folderID)
         guard record.isSelective else { throw SelectiveEvictionError.notSelective }
         guard record.mode != .sendOnly else { throw SelectiveEvictionError.sourceFolder }
+        if let readyAt = record.selectiveReadyAt, readyAt > ShareMemberList.milliseconds(Date()) {
+            throw SelectiveEvictionError.settling
+        }
         guard let root = record.localURL else { throw SyncConfigurationError.missingFolder }
         let status = try await client.folders().first { $0.id == record.syncthingFolderID }
         guard status?.paused != true, !record.isPaused else { throw SelectiveEvictionError.paused }
@@ -168,11 +178,12 @@ extension SyncthingCoordinator {
         }
         guard !paths.isEmpty else { return }
         let localDeviceID = try await client.systemStatus().myID
-        // The share's source keeps the folder's full contents (DEC-0015); it is
-        // the only holder the check trusts.
+        // Only devices known to keep the whole folder count (DEC-0032, DEC-0060).
         let configuration = try await configurationStore.load()
-        let sources = Set(configuration.shares.filter { $0.folderRecordID == folderID && $0.isRecipient }.map(\.sourceSyncthingDeviceID))
-        guard !sources.isEmpty else { throw SelectiveEvictionError.noSource }
+        let trusted = FolderCopyAnnouncement.trustedHolders(
+            of: record, sources: Self.shareSources(of: folderID, in: configuration), pending: try await client.pendingFolders()
+        )
+        guard !trusted.isEmpty else { throw SelectiveEvictionError.noSource }
 
         // 1. Check every local copy before changing anything. A file that is
         //    open, has unsynced changes, or is not on the source is kept and stays
@@ -199,7 +210,7 @@ extension SyncthingCoordinator {
             leased = allFiles
         }
         let checked = try await SelectiveEviction.partition(
-            leased, folderID: record.syncthingFolderID, localDeviceID: localDeviceID, trustedHolders: sources, daemon: client
+            leased, folderID: record.syncthingFolderID, localDeviceID: localDeviceID, trustedHolders: trusted, daemon: client
         )
         kept += checked.kept
         let files = checked.removable

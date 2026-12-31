@@ -43,6 +43,10 @@ actor SyncthingCoordinator: SyncEngineProtocol, SyncthingControlling, DeviceMana
     /// One color announcement change at a time (DEC-0043).
     var isAnnouncingColors = false
     var needsColorAnnouncement = false
+    /// One change of the full-copy announcements at a time (DEC-0060).
+    var isAnnouncingCopies = false
+    var needsCopyAnnouncement = false
+    var isCheckingFullCopy = false
     let finderTagMirror: FinderTagMirrorQueue
     /// While folders are being added together, a refresh leaves media alone.
     var folderBatchesInProgress = 0

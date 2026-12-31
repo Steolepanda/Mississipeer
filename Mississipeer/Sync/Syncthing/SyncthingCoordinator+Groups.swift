@@ -124,8 +124,9 @@ private struct ColorAnnouncementChanges {
         _ localDeviceID: String
     ) {
         let current = existing.filter {
-            // Member lists share the prefix and belong to `ShareEnrollmentEngine` (DEC-0047).
+            // Member lists and copy announcements share the prefix (DEC-0047, DEC-0060).
             $0.id.hasPrefix(FolderColorAnnouncement.folderIDPrefix) && !$0.id.hasPrefix(ShareMemberList.folderIDPrefix)
+                && !FolderCopyAnnouncement.isAnnouncement($0.id)
         }
         var unchanged = Set<String>()
         for record in configuration.folders {

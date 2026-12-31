@@ -80,6 +80,8 @@ playback state, and a versioned JSON sync configuration shared with the helper.
   `pendingOnlineOnlyPaths`
   ([DEC-0031](../decisions/DEC-0031-add-only-selective-sync-and-priority.md),
   [DEC-0032](../decisions/DEC-0032-online-only-again-and-item-states.md)) survive.
+  [DEC-0060](../decisions/DEC-0060-selective-sync-for-any-folder.md) adds `selectiveReadyAt` and
+  `isRestoringFullCopy`, absent/off by default, and the value `/` in `selectedPaths`.
   Private mode adds `isPrivate` and `pendingPrivacyMoveURL`
   ([DEC-0033](../decisions/DEC-0033-private-mode.md)); both decode as off/absent.
   Color groups add top-level `folderGroups` and a folder's `groupID` and

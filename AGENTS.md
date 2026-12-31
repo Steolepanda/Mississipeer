@@ -81,6 +81,7 @@ defect. Verify against code, not against a previous summary.
   history copies: first look after 60 s, then every 900 s (`DEC-0049`).
 - App update check: every 86,400 s (`DEC-0050`).
 - Dock icon: speeds every 2 s, only while the option is on; engine down for 60 s is a problem (`DEC-0052`).
+- Selective sync turned on: 30 s after withdrawing the full-copy promise before a removal (`DEC-0060`).
 - Recent changes: own 60 s long poll, 500 kept, saved at most every 10 s, read every 2 s while shown
   (`DEC-0057`). Notifications: a problem after 60 s, checked every 30 s (`DEC-0058`).
 - SQLite `busy_timeout` 5000 ms.
@@ -130,8 +131,8 @@ test.
 - Selective sync (`DEC-0015`, `DEC-0032`): removing a local copy or changing
   Mississipeer's ignore patterns must never be announced to peers as a deletion,
   and must never delete a file on another device. A file is removed only after the
-  engine records it as ignored, and only when the share source holds the current
-  version. The one deletion record allowed is the engine's empty-version record
+  engine records it as ignored, and only when a device known to keep the whole folder holds the
+  current version (the share source unless it is selective, or a full-copy announcement, `DEC-0060`). The one deletion record allowed is the engine's empty-version record
   when a removed file is chosen again in a Send & Receive folder; it can never win
   over a real version. Test this for every change to that path.
 - Project folders and agent holds (`DEC-0040`): skip rules go to disk before a new folder is

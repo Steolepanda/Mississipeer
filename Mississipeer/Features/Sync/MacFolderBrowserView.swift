@@ -412,7 +412,9 @@ struct MacFolderBrowserView: View {
             Image(systemName: "icloud.and.arrow.down").foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Selective sync is on").font(.callout.weight(.semibold))
-                Text("Only files you choose download. Double-click an online-only file; right-click to prioritize or to remove a download.")
+                Text(folder.selectedPaths.contains(SelectiveIgnorePatterns.wholeFolder)
+                     ? "Right-click an item and choose Remove Download to free its space. Double-click an online-only file to get it back. New files keep downloading."
+                     : "Only files you choose download. Double-click an online-only file; right-click to prioritize or to remove a download.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -435,7 +437,7 @@ struct MacFolderBrowserView: View {
         if let time = TransferEstimate.text(remainingBytes: folder.totalBytes, bytesPerSecond: viewModel.snapshot.estimateBytesPerSecond) {
             text += " At the current speed that takes \(time)."
         }
-        return text + " Selective sync cannot be turned back on for this folder yet."
+        return text + " You can turn selective sync back on later."
     }
 
     /// Double-click or Return: a folder opens in place, a file opens in Quick Look.

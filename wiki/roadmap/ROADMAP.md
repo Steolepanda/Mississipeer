@@ -27,7 +27,7 @@ Status: ✅ built and tested on Mac · 🟡 partial · ⬜ not started.
 | Pair devices by QR or pasted code | ✅ | macOS only today |
 | Pause, stop, conflict copies, non-destructive | ✅ | [DEC-0011](../decisions/DEC-0011-non-destructive-sync.md) |
 | Sync whenever any other peer is online | 🟡 | Built 2026-12-22 for folders joined by key (DEC-0047) and passed with three real engines; before that only the source connected them. Physical acceptance pending |
-| Selective sync by default on every platform | 🟡 | Joined folders start selective ([DEC-0031](../decisions/DEC-0031-add-only-selective-sync-and-priority.md)); Remove Download makes chosen items online only again ([DEC-0032](../decisions/DEC-0032-online-only-again-and-item-states.md)). Turning selective back on after Download Everything is unbuilt; physical acceptance pending |
+| Selective sync by default on every platform | 🟡 | Joined folders start selective ([DEC-0031](../decisions/DEC-0031-add-only-selective-sync-and-priority.md)); Remove Download makes chosen items online only again ([DEC-0032](../decisions/DEC-0032-online-only-again-and-item-states.md)). Any folder can be switched ([DEC-0060](../decisions/DEC-0060-selective-sync-for-any-folder.md)); physical acceptance pending |
 | Prioritise a folder or file download | 🟡 | Built (DEC-0031); physical acceptance pending |
 | Clear per-item state: on device, online only, downloading, waiting for device | 🟡 | Five states in the Mac and iPhone/iPad browsers (DEC-0032); not shown in Media yet; physical acceptance pending |
 

@@ -229,6 +229,7 @@ struct IOSSyncFoldersView: View {
                 share: share(for: folder),
                 downloadRate: viewModel.snapshot.estimateBytesPerSecond,
                 onDownloadEverything: { Task { await viewModel.downloadEverything(folder) } },
+                onTurnOnSelective: { Task { await viewModel.turnOnSelectiveSync(folder) } },
                 onRemoveAllDownloads: {
                     folderInfoID = nil
                     folderToClear = folder
@@ -441,6 +442,7 @@ struct IOSSyncFoldersView: View {
                         .font(.title3)
                         .lineLimit(1)
                     if folder.isPrivate { PrivateFolderBadge() }
+                    if folder.isSelective { SelectiveFolderBadge() }
                 }
                 folderSubtitle(folder)
                 if let wait = folder.sourceWait {
@@ -512,11 +514,12 @@ struct IOSSyncFoldersView: View {
         HStack(spacing: 4) {
             switch folder.health {
             case .healthy, .syncing:
-                if folder.peerCounts.total > 0, folder.health == .healthy {
+                if folder.peerCounts.total > 0, folder.health == .healthy, !folder.isUpToDateWithoutDevices {
                     Image(systemName: "checkmark").font(.caption2.weight(.semibold))
                 }
                 Text(FolderRowText.peers(folder.peerCounts))
                 PeerTransportBadge(transports: folder.peerCounts.transports)
+                if folder.isUpToDateWithoutDevices { Text("· no device online").lineLimit(1) }
                 if !folder.isPaused, folder.activity.isActive {
                     Text("· \(folder.activity.label)")
                         .monospacedDigit()
@@ -667,6 +670,7 @@ private struct IOSFolderInfoView: View {
     let share: ManagedShareRecord?
     let downloadRate: Double?
     let onDownloadEverything: () -> Void
+    let onTurnOnSelective: () -> Void
     let onRemoveAllDownloads: () -> Void
     let onTogglePause: () -> Void
     let groups: [SyncFolderGroup]
@@ -677,6 +681,7 @@ private struct IOSFolderInfoView: View {
     let onShare: (ManagedShareRecord) -> Void
     let onDisconnect: () -> Void
     @State private var isConfirmingDownloadEverything = false
+    @State private var isConfirmingSelective = false
 
     var body: some View {
         NavigationStack {
@@ -720,13 +725,11 @@ private struct IOSFolderInfoView: View {
                         LabeledContent("Shared from here", value: devices == 1 ? "1 device" : "\(devices) devices")
                     }
                 }
-                // Shown only while it can be turned off: selective sync cannot
-                // be turned on for a folder that already downloads everything.
-                if folder.isSelective {
+                if folder.isSelective || SyncViewModel.canTurnOnSelectiveSync(folder) {
                     Section {
                         Toggle("Selective Sync", isOn: Binding(
                             get: { folder.isSelective },
-                            set: { if !$0 { isConfirmingDownloadEverything = true } }
+                            set: { if $0 { isConfirmingSelective = true } else { isConfirmingDownloadEverything = true } }
                         ))
                         if !SyncViewModel.downloadedPaths(in: folder).isEmpty {
                             Button(role: .destructive) {
@@ -736,7 +739,11 @@ private struct IOSFolderInfoView: View {
                             }
                         }
                     } footer: {
-                        Text("Only files you choose download. Open the folder and tap a file to download it. Remove All Downloads frees the space and keeps everything online only. Turn off to download everything.")
+                        Text(!folder.isSelective
+                             ? "Everything in this folder downloads. Turn on to remove files from this device and keep them online only."
+                             : folder.selectedPaths.contains(SelectiveIgnorePatterns.wholeFolder)
+                             ? "Swipe left on an item to remove its download and free the space. New files keep downloading. Turn off to download everything."
+                             : "Only files you choose download. Open the folder and tap a file to download it. Remove All Downloads frees the space and keeps everything online only. Turn off to download everything.")
                     }
                 }
                 Section {
@@ -798,6 +805,12 @@ private struct IOSFolderInfoView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .confirmationDialog("Turn on selective sync for this folder?", isPresented: $isConfirmingSelective, titleVisibility: .visible) {
+                Button("Turn On Selective Sync") { onTurnOnSelective() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(SyncViewModel.turnOnSelectiveMessage(folder))
+            }
             .confirmationDialog("Download everything in this folder?", isPresented: $isConfirmingDownloadEverything, titleVisibility: .visible) {
                 Button("Download Everything") { onDownloadEverything() }
                 Button("Cancel", role: .cancel) {}
@@ -813,7 +826,7 @@ private struct IOSFolderInfoView: View {
         if let time = TransferEstimate.text(remainingBytes: folder.totalBytes, bytesPerSecond: downloadRate) {
             text += " At the current speed that takes \(time)."
         }
-        return text + " Selective sync cannot be turned back on for this folder yet."
+        return text + " You can turn selective sync back on later."
     }
 }
 

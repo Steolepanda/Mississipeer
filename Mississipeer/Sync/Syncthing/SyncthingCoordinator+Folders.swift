@@ -118,6 +118,9 @@ extension SyncthingCoordinator {
         if configuration.folders[index].isShareFolder, mode == .sendReceive {
             throw SyncConfigurationError.readWriteActivationRequiresConfirmation
         }
+        if configuration.folders[index].isSelective, mode == .sendOnly {
+            throw SyncConfigurationError.selectiveFolderNeedsReceiving
+        }
         configuration.folders[index].mode = mode
         configuration = try await configurationStore.update { latest in
             guard let latestIndex = latest.folders.firstIndex(where: { $0.id == folderID && !$0.isControlFolder }) else {

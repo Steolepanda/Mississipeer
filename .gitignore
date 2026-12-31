@@ -26,3 +26,9 @@ local-test-identity.json
 
 # Private key that signs Mac app updates (DEC-0050): never commit it
 *update-key*
+
+# Left by folder sync: its marker, its rules, old versions and conflict copies
+/.stfolder/
+/.stignore
+/.stversions/
+*.sync-conflict-*

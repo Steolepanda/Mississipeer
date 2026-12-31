@@ -31,10 +31,18 @@ owner of a share can rotate its keys; a recipient cannot.
   **Pair a Device** opens pairing in Settings.
 - Folders is one Resilio-style table with **All**, **Syncing**, **Needs
   Attention**, **Paused**, and **On Other Devices** filters and toolbar search.
-  Wide windows show Name, Status, Peers online (online of all devices sharing
+  A number on a tab says how many folders it lists. **Up to date · no device online** in grey
+  means nothing is missing here, but changes made elsewhere cannot be known until a device is online.
+  Click **Name**, **Status** (problems first) or **Size** (largest first) to sort inside each
+  group; click again to turn the order around. A group heading shows how many of its folders are
+  syncing or need attention, also when it is folded.
+  Wide windows show Name, Status, **Size** (for a selective folder how much is on this Mac, such as
+  "12 of 80 GB"; a dash while it is not known), Peers online (online of all devices sharing
   the folder, whether paired or joined by key), and **Sync Direction** on this Mac:
   ↓ **Receive Only**, ↑ **Send Only** or ↑↓ **Two-Way** (a dash if the folder is not synced here);
-  compact windows move the peer count and the direction under the name. If changes made on
+  compact windows move the peer count, the direction and the size under the name. A small cloud with an arrow after the name
+  marks a folder with selective sync, also on iPhone and iPad; a folder without it downloads
+  everything. If changes made on
   this Mac do not reach the others, look here first: **Receive Only** never sends them. Click the peer count (or
   **Peers online** in Details) for the folder's **peer list**: each device the folder
   is shared with, with what it is doing — **N files to** (connected and still missing
@@ -43,10 +51,10 @@ owner of a share can rotate its keys; a recipient cannot.
   globe icon for how a connected device is reached. Connected devices come first. The
   list follows the folder as it changes; it does not show which device files are
   coming *from*, because the sync engine does not report that per device. Hovering or selecting a
-  row shows Pause/Resume, **Share**, and a ⋯ menu; the ⋯ menu and right-click
+  row shows icons for Pause/Resume and Share, and a ⋯ menu; the ⋯ menu and right-click
   menu hold Browse Files, Details, Rescan, Reveal in Finder, Sync Direction,
-  Share with Trusted Devices, Manage Share, Download Everything… (selective
-  folders only), and Disconnect. While a folder syncs, its status shows the time
+  Share with Trusted Devices, Manage Share, Turn On Selective Sync… or Download
+  Everything…, and Disconnect. While a folder syncs, its status shows the time
   left. **Click a row to
   browse its files** inside Mississipeer (see below); **Details** shows its
   location, mode, counts, conflicts, and sharing actions.
@@ -294,7 +302,7 @@ source for one.
 
 ### Selective sync: choose what downloads
 
-In a folder joined by key or QR code, items that are only on other devices show a cloud
+In a folder with selective sync, items that are only on other devices show a cloud
 badge and **Online only**, with their size and roughly how long they would take to
 download at the current speed. Every item shows one of five states:
 
@@ -317,8 +325,8 @@ download at the current speed. Every item shows one of five states:
 - **Remove Download** frees the space: the item goes back to online only on this device
   and stays on the others. On iPhone and iPad swipe left on the item, or touch and hold;
   on the Mac right-click (several items at once). On an item that has not arrived it reads **Stop Download**. It works
-  only while the device the folder was shared from is connected and has the current
-  version, and a file with changes that have not synced yet, or one open in the player,
+  only while a device that keeps the whole folder is connected and has the current
+  version (the device it was shared from, or another one with selective sync off), and a file with changes that have not synced yet, or one open in the player,
   is kept; you see why. Choose the item again to download it again. Media keeps its
   place in the Library and your playback position
   ([DEC-0032](../decisions/DEC-0032-online-only-again-and-item-states.md)).
@@ -327,18 +335,34 @@ download at the current speed. Every item shows one of five states:
   browser. On iPhone and iPad it is in the folder's ⓘ details, its touch-and-hold menu,
   and the banner at the top of the folder. Inside a subfolder the banner offers **Remove
   Downloads Here…** for just that part. Files that can't go yet (open in the player,
-  with changes that have not synced, or not on the sharing device) are kept and keep
+  with changes that have not synced, or not on a device with the whole folder) are kept and keep
   syncing; the rest are removed, and you're told how many were kept and why. The same
   applies when you remove a folder or several items. Up to 10,000 files at a time
   ([DEC-0034](../decisions/DEC-0034-remove-all-downloads.md)).
 - **Download Everything…** downloads the whole folder: the banner at the top of the
   folder, the folder's ⓘ details (turn off **Selective Sync**) on iPhone and iPad, or the
-  folder's ⋯ menu on the Mac. It shows the size and an estimate first. It cannot be
-  undone yet: selective sync cannot be turned back on for that folder, so Remove
-  Download is not offered there.
+  folder's ⋯ menu on the Mac. It shows the size and an estimate first. You can turn
+  selective sync back on later.
 
-Folders you add from this device, and folders joined before 2026-11-19, download
-everything. Choosing files never deletes or changes anything on another device
+Folders you add from this device, folders accepted from a paired device, and folders joined
+before 2026-11-19 download everything until you turn selective sync on.
+
+**Turn it on for any folder.** On the Mac choose **Turn On Selective Sync…** in the folder's ⋯ menu;
+on iPhone and iPad turn on **Selective Sync** in the folder's ⓘ details
+([DEC-0060](../decisions/DEC-0060-selective-sync-for-any-folder.md)).
+
+- Nothing is removed: everything here stays, and new files keep downloading. Use **Remove
+  Download** on what you don't need here, after about half a minute.
+- A **Send Only** folder becomes **Two-Way**, so that it can download again. Changes and deletions
+  made on other devices then also apply here.
+- At least one device must keep the whole folder. Files are removed only while such a device is
+  connected and has this version of Mississipeer or a later one; the last full copy always stays.
+- For a project folder, turn off its rules in **Project Settings…** first. A folder with your own
+  `.stignore` rules must have them removed first.
+- A file you put into an online-only directory on this device does not sync until you download that
+  directory again.
+
+Choosing files never deletes or changes anything on another device
 ([DEC-0031](../decisions/DEC-0031-add-only-selective-sync-and-priority.md)).
 
 Time estimates use the measured download speed. Folder rows show the time left while a
@@ -617,8 +641,7 @@ Syncthing. Stopping Mississipeer leaves a standalone Syncthing running.
   USB cable").
 - It does not execute configuration changes on another Mac remotely.
 - It does not resolve conflicts automatically.
-- It cannot turn selective sync back on after **Download Everything**, or remove
-  downloads in folders that download everything (later phase). Online-only items
+- It cannot remove downloads in a folder until selective sync is on for it. Online-only items
   appear inside Mississipeer only, not in Finder or the Files app, and an online-only
   item in Media must be downloaded from the folder before it plays.
 

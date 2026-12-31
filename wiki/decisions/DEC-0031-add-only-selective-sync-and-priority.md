@@ -8,7 +8,8 @@ date: 2026-11-19
 
 > The add-only rule below is superseded by
 > [DEC-0032](DEC-0032-online-only-again-and-item-states.md): chosen items can now be
-> made online only again. The rest of this decision stands.
+> made online only again. [DEC-0060](DEC-0060-selective-sync-for-any-folder.md) lets any
+> folder turn selective sync on, also after Download Everything. The rest stands.
 
 ## Context
 

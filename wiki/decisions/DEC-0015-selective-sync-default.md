@@ -9,6 +9,8 @@ date: 2026-09-28
 > [DEC-0032](DEC-0032-online-only-again-and-item-states.md) builds "online only
 > again" and clarifies the first invariant for choosing a removed file again in a
 > Send & Receive folder.
+> [DEC-0060](DEC-0060-selective-sync-for-any-folder.md) lets a folder added from this
+> device's disk turn selective sync on too.
 
 ## Context
 

@@ -19,6 +19,7 @@ screen observes.
 | `SyncthingCoordinator+Sharing.swift` | Share keys, joining, pending operations, iOS enrollment loop |
 | `SyncthingCoordinator+Devices.swift` | Pairing, accepting, forgetting and pausing devices |
 | `SyncthingCoordinator+Selective.swift` | Browsing, downloads, Remove Download |
+| `SyncthingCoordinator+FolderCopies.swift` | Turning selective sync on, full-copy announcements ([DEC-0060](../decisions/DEC-0060-selective-sync-for-any-folder.md)) |
 | `SyncthingCoordinator+Privacy.swift` | Private folder moves and recovery |
 | `SyncthingCoordinator+Traffic.swift` | `transferTotals()`: bytes per connected device, read without a refresh, for the Dock icon (DEC-0052) |
 | `Mississipeer/Shared/FinderTagSync.swift`, `Sync/Syncthing/FinderTagMirror.swift` | Finder tag folder options; iPhone/iPad tag copy from the engine's record ([DEC-0045](../decisions/DEC-0045-finder-tags-between-devices.md)) |
@@ -87,6 +88,8 @@ daemon response as a new intention.
     The event loop also subscribes to `FolderScanProgress` and `RemoteIndexUpdated`.
     A batch with only those events skips this refresh: scan progress is written into
     the published snapshot in place.
+    For a selective folder one more `/rest/db/status` read gives `localBytes`, the size on this
+    device: `inSyncBytes` also counts online-only files.
 11. Signed manifests are read from disk; a manifest under 180 s old may fill an
     **empty** device key, and remote-only folders appear as rows.
 12. Pending offers whose label decodes as a share-join proof are routed to the
@@ -106,8 +109,8 @@ daemon response as a new intention.
   `validateShareInvite` (nonisolated), `joinShare`, `activateReadWriteShare`,
   `setShareAcceptingNewRecipients`, `stopAcceptingShareRecipients`,
   `revokeShareRecipient`, `rotateShareKeys`.
-- Selective: `makeOnlineOnly` keeps any file that is open, unsynced or not on the
-  source, chooses it again with a deeper rule, and removes the rest; it throws
+- Selective: `makeOnlineOnly` keeps any file that is open, unsynced or not on a
+  device with the whole folder, chooses it again with a deeper rule, and removes the rest; it throws
   `keptSome` afterwards, or the first reason when nothing could go
   ([DEC-0034](../decisions/DEC-0034-remove-all-downloads.md)). Remove All Downloads
   passes every chosen path (`SyncViewModel.downloadedPaths`).
@@ -249,6 +252,7 @@ attribute is written, validated, without following links, inside the folder.
 | Old versions | 30 days by default (Mac), set once per engine start | `OldVersionsSetting`, `EngineOldVersions` ([DEC-0056](../decisions/DEC-0056-keep-old-versions.md)) |
 | Notifications | problem lasts 60 s, checked every 30 s; download ≥ 500 MB | `SyncNotificationRules`, `SyncNotifier` ([DEC-0058](../decisions/DEC-0058-notifications.md)) |
 | Prioritise expansion | ≤ 10 need pages of 200, ≤ 500 files; one retry after a scan and 1 s | `SyncthingCoordinator.downloadItems` / `prioritizeQueued` (DEC-0031) |
+| Wait after turning selective sync on | 30 s after the full-copy promise is withdrawn | `SyncthingCoordinator.selectiveSettlingMilliseconds` ([DEC-0060](../decisions/DEC-0060-selective-sync-for-any-folder.md)) |
 | Remove Download | ≤ 10,000 local files per request; ignore confirmed by polling every 0.5 s for ≤ 30 s; modification time match within 1 s | `SelectiveEviction` ([DEC-0032](../decisions/DEC-0032-online-only-again-and-item-states.md)) |
 | Item download states | ≤ 5 need pages of 200; holder lookups for ≤ 40 queued files per listing | `SyncthingCoordinator.addTransferStates` (DEC-0032) |
 | Scan progress events | Syncthing default, every 2 s (`scanProgressIntervalS` left unset) | engine default (DEC-0038) |
@@ -402,18 +406,21 @@ observe only coordinator snapshots.
   same patterns over REST. A selective folder has `selectedPaths` and
   `onlineOnlyPaths`; the deepest rule wins and `SelectiveIgnorePatterns.patterns`
   writes them deepest first, then `*`. `downloadItems` chooses paths;
-  `downloadEverything` clears both lists and turns the folder non-selective;
+  `turnOnSelectiveSync` starts from the rule `/`, everything, which drops the final `*`
+  ([DEC-0060](../decisions/DEC-0060-selective-sync-for-any-folder.md));
+  `downloadEverything` clears the patterns and turns the folder non-selective;
   `refresh()` first re-chooses any `pendingOnlineOnlyPaths` left by an interrupted
   removal, then re-applies each selective folder's patterns when the daemon's
   differ. Folders with a removal in flight are skipped.
 - `makeOnlineOnly` removes local copies in this order: check each file
   (`SelectiveEviction.verify`: live, scanned record equal to the global version,
-  size and time matching disk, and the share source connected and holding that
+  size and time matching disk, and a trusted holder connected and holding that
   version), save the rules and pending paths, set patterns, wait until each file
   is recorded ignored and not deleted, mark the rows online only in Media, remove
   files whose fingerprint is unchanged, remove emptied directories, clear pending.
   Any check failure refuses with nothing changed; a confirmation timeout chooses
-  the paths again. Only the share source counts as a holder, because the engine's
+  the paths again. Trusted are the share source, unless it announces a partial copy, and devices
+  that announce a full one (`FolderCopyAnnouncement`), because the engine's
   `availability` also lists devices that keep the file online only (measured
   against the pinned daemon). Removal leases block a file open in the player.
 - `remoteEntries` lists one level of the global tree for the browsers and fills

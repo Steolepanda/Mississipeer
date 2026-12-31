@@ -641,10 +641,11 @@ struct IOSFolderBrowserView: View {
     }
 
     /// Shown at the top of a selective folder: what selective means and the
-    /// one-way switch to download everything.
+    /// switch to download everything.
     private func selectiveBanner(_ folder: SyncFolder) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Only files you choose download", systemImage: "icloud.and.arrow.down")
+        let takesNewFiles = folder.selectedPaths.contains(SelectiveIgnorePatterns.wholeFolder)
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(takesNewFiles ? "Selective sync is on" : "Only files you choose download", systemImage: "icloud.and.arrow.down")
                 .font(.subheadline.weight(.semibold))
             Text("Tap an online-only file to download it. Swipe left on a download to remove it from this device and free space; it stays on your other devices.")
                 .font(.caption)
@@ -670,7 +671,7 @@ struct IOSFolderBrowserView: View {
         if let time = TransferEstimate.text(remainingBytes: folder.totalBytes, bytesPerSecond: viewModel.snapshot.estimateBytesPerSecond) {
             text += " At the current speed that takes \(time)."
         }
-        text += " Selective sync cannot be turned back on for this folder yet."
+        text += " You can turn selective sync back on later."
         return text
     }
 

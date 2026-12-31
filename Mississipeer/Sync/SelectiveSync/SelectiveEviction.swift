@@ -6,11 +6,11 @@ import PeerSyncKit
 ///
 /// The order is what keeps it safe. Every file is checked first: this device's
 /// copy must be exactly the version the folder agrees on, with no unsynced
-/// change, and the folder's source must be connected and hold that version.
-/// Only the source counts: the engine's holder list also names devices that made
-/// the file online only themselves, and the source keeps a folder's full
-/// contents because folders added from a device's own disk are never selective
-/// (DEC-0015). Then the paths
+/// change, and a device that keeps the whole folder must be connected and hold that
+/// version. Only such devices count, because the engine's holder list also names
+/// devices that made the file online only themselves: the share's source, unless it
+/// uses selective sync, and devices that say they have a full copy
+/// (`FolderCopyAnnouncement`, DEC-0060). Then the paths
 /// are ignored, and only once the engine has recorded each file as ignored, which
 /// peers see as "not here" rather than "deleted", is the file removed. A file
 /// that changes between the check and the removal is kept and chosen again.
@@ -72,6 +72,12 @@ enum SelectiveEviction {
         return files
     }
 
+    /// The visible items directly in the folder.
+    static func topLevelNames(in root: URL?) -> [String] {
+        guard let root else { return [] }
+        return ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
+    }
+
     static func fingerprint(of url: URL) -> Fingerprint? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
@@ -85,8 +91,7 @@ enum SelectiveEviction {
     }
 
     /// Why this file's copy must not be removed, or nil when it is safe.
-    /// `trustedHolders` are the devices known to keep full contents: the folder's
-    /// source.
+    /// `trustedHolders` are the devices known to keep full contents.
     static func problem(with file: LocalFile, info: SyncthingFileDTO, localDeviceID: String,
                         trustedHolders: Set<String>) -> SelectiveEvictionError? {
         let name = file.url.lastPathComponent
@@ -106,7 +111,7 @@ enum SelectiveEviction {
             return .unsyncedChanges(name)
         }
         // The engine lists connected devices whose record has this version,
-        // including ones that only keep it online only; trust the source alone.
+        // including ones that only keep it online only, so not all of them count.
         let holders = (info.availability ?? []).filter {
             $0.id != localDeviceID && $0.fromTemporary != true && trustedHolders.contains($0.id)
         }
@@ -240,6 +245,7 @@ enum SelectiveEvictionError: LocalizedError, Equatable {
     case paused
     case busy
     case noSource
+    case settling
     case tooManyFiles
     case inUse(String)
     case notOnAnotherDevice(String)
@@ -254,19 +260,21 @@ enum SelectiveEvictionError: LocalizedError, Equatable {
         case .notSelective:
             "Only folders with selective sync can make files online only."
         case .sourceFolder:
-            "Files in a folder this device sends cannot be made online only."
+            "A Send Only folder never downloads, so its files cannot be made online only."
         case .paused:
             "Resume the folder first, then try again."
         case .busy:
             "This folder is already removing downloads. Try again in a moment."
         case .noSource:
-            "Mississipeer cannot tell which device shares this folder, so nothing was removed."
+            "No other device has said that it keeps this whole folder, so nothing was removed. Open the current version of Mississipeer on a device that has everything, with selective sync off for this folder, then try again."
+        case .settling:
+            "Selective sync was just turned on. Mississipeer first tells your other devices; try again in half a minute."
         case .tooManyFiles:
             "That is more than \(SelectiveEviction.maximumFiles.formatted()) files. Choose a smaller folder."
         case let .inUse(name):
             "“\(name)” is open. Close it, then try again."
         case let .notOnAnotherDevice(name):
-            "“\(name)” can be removed only while the device sharing this folder is connected and has it, so its download was kept."
+            "“\(name)” can be removed only while a device that keeps this whole folder is connected and has it, so its download was kept."
         case let .unsyncedChanges(name):
             "“\(name)” has changes that have not synced yet, so its download was kept."
         case .notConfirmed:

@@ -6,6 +6,27 @@ All notable changes to Mississipeer. Detailed verification history lives in
 The format follows Keep a Changelog; the project is pre-1.0 and phases are named
 explicitly rather than by semantic version.
 
+## Unreleased — Selective sync for any folder (2026-12-31)
+
+- **Changed:** build number 7, for v0.2.0-beta.7
+  ([release notes](../../docs/release-notes/0.2.0-beta.7.md)).
+- **New (Mac, iPhone, iPad):** **Turn On Selective Sync…** for a folder that downloads everything,
+  also one added on this device and after **Download Everything**. Nothing is removed until you
+  choose it ([DEC-0060](../decisions/DEC-0060-selective-sync-for-any-folder.md)).
+- **New (Mac, iPhone, iPad):** a small cloud after the name marks folders with selective sync in
+  the folder list, also while sync is stopped.
+- **Fixed (Mac):** the ⋯ button could not be seen on a selected folder row.
+- **New (Mac):** the folder list has a **Size** column, with how much of a selective folder is on
+  this Mac; sorts by name, status or size; and shows numbers on its tabs. **Share** on a row is
+  now only an icon.
+- **New (Mac, iPhone, iPad):** group headings show how many folders are syncing or need attention.
+- **Changed (Mac, iPhone, iPad):** a folder with none of its devices online says so instead of
+  showing a plain green "Up to date".
+- **Changed:** devices tell each other whether they keep a whole folder, and a file is removed only
+  while such a device is connected. Update the other devices before removing files from a folder
+  added on this one.
+- Checks: evidence.
+
 ## Unreleased — Sync Direction in the folder list (2026-12-29)
 
 - **Changed:** build number 6, for v0.2.0-beta.6

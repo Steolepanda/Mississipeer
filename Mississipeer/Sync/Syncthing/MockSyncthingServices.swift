@@ -71,6 +71,8 @@ actor MockSyncthingController: SyncthingControlling {
     func downloadItems(folderID: UUID, relativePaths: [String], prioritize: Bool) async throws {
         downloadRequests.append((folderID, relativePaths, prioritize))
     }
+    private(set) var turnOnSelectiveRequests: [UUID] = []
+    func turnOnSelectiveSync(folderID: UUID) async throws { turnOnSelectiveRequests.append(folderID) }
     func downloadEverything(folderID: UUID) async throws { downloadEverythingRequests.append(folderID) }
     private(set) var onlineOnlyRequests: [(folderID: UUID, paths: [String])] = []
     func makeOnlineOnly(folderID: UUID, relativePaths: [String]) async throws {

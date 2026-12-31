@@ -1,6 +1,6 @@
 # Current State
 
-> Last reviewed: 2026-12-29 (Sync Direction column; Media index launch cost; Dock icon; Group export; Mac app updates; Several folders at once and Git history; Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
+> Last reviewed: 2026-12-31 (Selective sync for any folder; Sync Direction column; Media index launch cost; Dock icon; Group export; Mac app updates; Several folders at once and Git history; Members sync without the source; Folder peer list; Public beta export; Two Macs, iPhone and iPad device pass; Finder tag filter; Finder tags between devices; Download progress, Mac start-up and browser fixes; PeerSyncKit steps 7 to 11; PeerSyncKit device checkpoint; Private mode leaks; Color groups; Project folders and agent holds; Smooth scrolling while downloading, filter chips, full-screen video; Folder progress and browser fixes; USB cable sync; Media format handlers and FFmpeg; Browser swipes and in-app playback; Private mode; Remove All Downloads; Media Grid and Cover Flow)
 > Supersedes `PROJECT_STATUS.md`. Detailed history lives in
 > [`changelog/CHANGELOG.md`](changelog/CHANGELOG.md) and `evidence/`.
 
@@ -22,6 +22,13 @@ and the next player controls have passed their automated source gate. The checkl
 
 ## What is true now
 
+- **Selective sync can be turned on for any folder** (2026-12-31,
+  [DEC-0060](decisions/DEC-0060-selective-sync-for-any-folder.md),
+  evidence). Source only: not installed, not
+  released, and the buttons not seen in a running app. **Next (owner):** put this version on two
+  devices, then switch a small folder.
+- **The Mac folder list shows sizes, sorts, and counts problems** on tabs and group headings
+  (2026-12-31, same evidence page). Source only, not seen in a running app.
 - **The Mac folder list shows each folder's Sync Direction on this Mac** (2026-12-29,
   evidence). An accepted folder starts Receive
   Only, which looked like a folder that does not sync. **Open:** items this Mac skips still count
@@ -43,10 +50,10 @@ and the next player controls have passed their automated source gate. The checkl
   evidence). Passed with two real engines on one Mac, and
   installed on this Mac, the iPhone and the iPad Pro (team-signed build 3 over build 1).
   **Next (owner):** update the MacBook Air, then import a small group on each device.
-- **v0.2.0-beta.5 (build 5) is public and in the live update feed** (2026-12-28,
+- **v0.2.0-beta.6 (build 6) is public and in the live update feed** (2026-12-29,
   [DEC-0050](decisions/DEC-0050-mac-app-updates.md),
   evidence). **Next (owner):** update a Mac that
-  has beta 3 or 4 through the app and watch it closely
+  has beta 3, 4 or 5 through the app and watch it closely
   ([runbook](../RELEASE-RUNBOOK.md#mac-app-updates)). Team-signed copies on the owner's Macs
   never use this feed.
 - **Several folders can be added or accepted at once, and projects carry a copy of their Git

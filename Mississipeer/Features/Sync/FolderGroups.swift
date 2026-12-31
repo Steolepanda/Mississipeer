@@ -182,6 +182,17 @@ struct FolderGroupHeading: View {
     let onToggle: () -> Void
     let onExport: () -> Void
 
+    private var attentionText: String {
+        section.attentionCount == 1 ? "1 needs attention" : "\(section.attentionCount) need attention"
+    }
+
+    private var spokenText: String {
+        var parts = [section.title, section.rows.count == 1 ? "1 folder" : "\(section.rows.count) folders"]
+        if section.syncingCount > 0 { parts.append("\(section.syncingCount) syncing") }
+        if section.attentionCount > 0 { parts.append(attentionText) }
+        return parts.joined(separator: ", ")
+    }
+
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 8) {
@@ -196,13 +207,20 @@ struct FolderGroupHeading: View {
                 Text(section.title).fontWeight(.semibold).lineLimit(1)
                 Text(section.rows.count.formatted()).monospacedDigit().foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                if section.syncingCount > 0 {
+                    Label("\(section.syncingCount) syncing", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.blue)
+                }
+                if section.attentionCount > 0 {
+                    Label(attentionText, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
             }
+            .lineLimit(1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu { Button("Export \(section.title)…", action: onExport) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(section.title), \(section.rows.count == 1 ? "1 folder" : "\(section.rows.count) folders")")
+        .accessibilityLabel(spokenText)
         .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
         .accessibilityAddTraits([.isButton, .isHeader])
         .accessibilityAction(.default, onToggle)

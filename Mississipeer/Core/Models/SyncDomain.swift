@@ -217,6 +217,8 @@ struct SyncFolder: Identifiable, Codable, Hashable, Sendable {
     var onlineOnlyPaths: [String] = []
     /// Bytes this device still has to download for the folder.
     var needBytes: Int64 = 0
+    /// Bytes on this device, read only for a selective folder; nil when not known.
+    var localBytes: Int64?
     /// Files this device still has to download for the folder (DEC-0044).
     var needFiles: Int = 0
     /// Hidden from Folders and Media until private mode is unlocked (DEC-0033).

@@ -1,0 +1,16 @@
+New
+• Any folder can use selective sync: right-click it and choose Turn On Selective Sync. Nothing is removed until you choose it. A small cloud marks these folders.
+• The folder list shows sizes, sorts by name, status or size, and shows how many folders are syncing or need attention.
+
+Changed
+• A folder with none of its devices online now says so in grey.
+• Share on a folder line is now only an icon.
+
+Fixed
+• The … button could not be seen on a selected folder line.
+
+Good to know
+• Update your other devices too before removing files from a folder you added on this one.
+• Turning on selective sync for a Send Only folder makes it Two-Way.
+
+This is a beta. Keep a backup of anything you sync with it.

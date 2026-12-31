@@ -12,6 +12,11 @@ import PeerSyncKit
 /// matches a same-named file in another directory. A directory rule also covers
 /// everything inside it.
 enum SelectiveIgnorePatterns {
+    /// In `selected`: everything downloads unless a rule says otherwise. Used by
+    /// folders that had selective sync turned on later (DEC-0060), so files added
+    /// here or on another device keep syncing.
+    static let wholeFolder = "/"
+
     /// The complete pattern list for a selective folder. Syncthing uses the first
     /// pattern that matches, so deeper rules come first and the final `*` ignores
     /// whatever no rule chose.
@@ -22,13 +27,13 @@ enum SelectiveIgnorePatterns {
             return left != right ? left > right : lhs < rhs
         }
         var lines: [String] = []
-        for path in ordered {
+        for path in ordered where path != wholeFolder {
             let escaped = escape(path)
             let prefix = rules[path] == true ? "!/" : "/"
             lines.append("\(prefix)\(escaped)")
             lines.append("\(prefix)\(escaped)/**")
         }
-        lines.append("*")
+        if rules[wholeFolder] != true { lines.append("*") }
         return lines
     }
 
@@ -101,7 +106,7 @@ enum SelectiveIgnorePatterns {
         var result: [String: Bool] = [:]
         for path in onlineOnly where isValid(path) { result[path] = false }
         // A path in both lists is treated as selected: it never hides a file.
-        for path in selected where isValid(path) { result[path] = true }
+        for path in selected where isValid(path) || path == wholeFolder { result[path] = true }
         return result
     }
 
@@ -115,7 +120,7 @@ enum SelectiveIgnorePatterns {
         let ordered = rules.keys.sorted { depth($0) != depth($1) ? depth($0) < depth($1) : $0 < $1 }
         for path in ordered {
             let value = rules[path]!
-            if state(of: parent(of: path), in: kept) != value { kept[path] = value }
+            if path == wholeFolder || state(of: parent(of: path), in: kept) != value { kept[path] = value }
         }
         return kept
     }
@@ -126,7 +131,7 @@ enum SelectiveIgnorePatterns {
             if let value = rules[candidate] { return value }
             current = parent(of: candidate)
         }
-        return false
+        return rules[wholeFolder] ?? false
     }
 
     private static func parent(of path: String) -> String? {
@@ -135,7 +140,7 @@ enum SelectiveIgnorePatterns {
     }
 
     private static func depth(_ path: String) -> Int {
-        path.reduce(1) { $1 == "/" ? $0 + 1 : $0 }
+        path == wholeFolder ? 0 : path.reduce(1) { $1 == "/" ? $0 + 1 : $0 }
     }
 
     private static func normalized(_ paths: [String]) -> [String] {

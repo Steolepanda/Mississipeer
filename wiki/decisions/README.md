@@ -88,3 +88,4 @@ evidence instead.
 | DEC-0057 | accepted | 2026-12-28 | [A list of recent changes, kept on this Mac](DEC-0057-recent-changes.md) |
 | DEC-0058 | accepted | 2026-12-28 | [Four kinds of Mac notifications](DEC-0058-notifications.md) |
 | DEC-0059 | accepted | 2026-12-28 | [A menu bar icon with a small panel](DEC-0059-menu-bar-icon.md) |
+| DEC-0060 | accepted | 2026-12-31 | [Selective sync can be turned on for any folder](DEC-0060-selective-sync-for-any-folder.md) |

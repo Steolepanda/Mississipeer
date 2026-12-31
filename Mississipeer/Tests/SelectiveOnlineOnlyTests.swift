@@ -222,7 +222,7 @@ final class SelectiveOnlineOnlyTests: XCTestCase {
 
     func testFailuresReadAsPlainSentences() {
         XCTAssertEqual(SelectiveEvictionError.notOnAnotherDevice("a.mp3").errorDescription,
-                       "“a.mp3” can be removed only while the device sharing this folder is connected and has it, so its download was kept.")
+                       "“a.mp3” can be removed only while a device that keeps this whole folder is connected and has it, so its download was kept.")
         XCTAssertEqual(SelectiveEvictionError.changedDuringRemoval(2).errorDescription,
                        "2 files changed while they were being removed, so they were kept.")
     }

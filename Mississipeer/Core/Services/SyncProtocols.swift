@@ -62,7 +62,10 @@ protocol SyncthingControlling: AnyObject {
     /// them to the front of the queue. In a folder that downloads everything
     /// it only prioritises.
     func downloadItems(folderID: UUID, relativePaths: [String], prioritize: Bool) async throws
-    /// Turns selective sync off for a folder: everything downloads. One-way.
+    /// Turns selective sync on for a folder that downloads everything (DEC-0060).
+    /// Nothing is removed; a Send Only folder becomes Two-Way.
+    func turnOnSelectiveSync(folderID: UUID) async throws
+    /// Turns selective sync off for a folder: everything downloads.
     func downloadEverything(folderID: UUID) async throws
     /// Removes this device's copy of chosen items in a selective folder; they
     /// stay on other devices and become online only (DEC-0032).
