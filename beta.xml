@@ -4,22 +4,31 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Mississipeer beta</title>
     <item>
-      <title>0.2.0 beta 6</title>
-      <pubDate>Tue, 29 Dec 2026 02:06:00 -0000</pubDate>
-      <sparkle:version>6</sparkle:version>
-      <sparkle:shortVersionString>0.2.0 beta 6</sparkle:shortVersionString>
+      <title>0.2.0 beta 7</title>
+      <pubDate>Thu, 31 Dec 2026 17:29:42 -0000</pubDate>
+      <sparkle:version>7</sparkle:version>
+      <sparkle:shortVersionString>0.2.0 beta 7</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <description sparkle:format="plain-text">New
-• The folder list shows each folder's Sync Direction: Receive Only, Send Only or Two-Way.
+• Any folder can use selective sync: right-click it and choose Turn On Selective Sync. Nothing is removed until you choose it. A small cloud marks these folders.
+• The folder list shows sizes, sorts by name, status or size, and shows how many folders are syncing or need attention.
+
+Changed
+• A folder with none of its devices online now says so in grey.
+• Share on a folder line is now only an icon.
+
+Fixed
+• The … button could not be seen on a selected folder line.
 
 Good to know
-• A folder you accept from another Mac starts as Receive Only, so changes made on that Mac are not sent. To send them too, right-click the folder and choose Sync Direction, Two-Way.
+• Update your other devices too before removing files from a folder you added on this one.
+• Turning on selective sync for a Send Only folder makes it Two-Way.
 
 This is a beta. Keep a backup of anything you sync with it.</description>
-      <enclosure url="https://github.com/Steolepanda/Mississipeer/releases/download/v0.2.0-beta.6/Mississipeer-0.2.0-beta.6-mac.zip" length="19530867" type="application/octet-stream" sparkle:edSignature="jhjnerwaCkUuYrsiogVHWmmvQyw4cLdiSrrqEAbwxGByurh7m+W/bzkdQfbNAmEuf3QcuusPbNBR3J5n9JqSCw=="></enclosure>
+      <enclosure url="https://github.com/Steolepanda/Mississipeer/releases/download/v0.2.0-beta.7/Mississipeer-0.2.0-beta.7-mac.zip" length="19613716" type="application/octet-stream" sparkle:edSignature="3tDIwOBLjlWnA6oVOK3E9RzuvdwWfn6PDBX+s/xiFvX+mvuW6bJNgUeVrDddGj3/36Rrd0pwAngIJKTKxpqhDQ=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Ek/n7ITAE8QIEO//1vqcePoQcuJaezs7TQNsurj0jVuhc1FDWiGLuYuc8mxZm3n7heq1zE+IJJEQmaTaVPpNBg==
-length: 1475
+edSignature: YKRoYmSgVT/am4h9qWxMMvKft6ughFDGsoLIOwVZBpZ/jletUdObBl8WeVuuYKX7O0SB1f38rTGrLChDW5+3Aw==
+length: 1843
 -->
